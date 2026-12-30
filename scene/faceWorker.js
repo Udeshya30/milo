@@ -27,7 +27,7 @@ function landmarkWorker(){
       const points=result.faceLandmarks[0];
       // Return only the landmarks and scores used by the gaze controller.
       const face=points?{
-        faceLandmarks:[{1:points[1],10:points[10],13:points[13],14:points[14],61:points[61],291:points[291],152:points[152],234:points[234],454:points[454]}],
+        faceLandmarks:[{1:points[1],33:points[33],263:points[263],10:points[10],13:points[13],14:points[14],61:points[61],291:points[291],152:points[152],234:points[234],454:points[454]}],
         sampleTime:data.now,faceBlendshapes:result.faceBlendshapes
       }:null;
       postMessage({result:face,session:data.session,now:data.now});

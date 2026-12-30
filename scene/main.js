@@ -2,7 +2,7 @@ const canvas=document.querySelector('canvas');
 const c=canvas.getContext('2d',{alpha:false});
 function resize(){
   const scale=Math.min(devicePixelRatio,2,1800/innerWidth);
-  const width=panel.hidden?innerWidth:innerWidth*.75;
+  const width=panel.hidden?innerWidth:innerWidth-panel.offsetWidth;
   const pixels=Math.round(width*scale),height=Math.round(innerHeight*scale);
   if(canvas.width!==pixels || canvas.height!==height){
     canvas.width=pixels; canvas.height=height;
@@ -37,7 +37,7 @@ canvas.onpointerdown=e=>{
   canvas.setPointerCapture(e.pointerId);
   holdTimer=setTimeout(()=>{
     down=null;
-    toggleDebug();
+    requestConfiguration();
   },750);
 };
 canvas.onpointermove=e=>{

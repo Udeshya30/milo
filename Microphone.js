@@ -6,7 +6,7 @@ import {File,Paths} from 'expo-file-system';
 import {fromByteArray} from 'base64-js';
 
 // Only the off preference persists. No samples or transcripts are written.
-export function microphone(web,active,cameraInterval){
+export function microphone(web,active,cameraInterval,live){
   const muted=new File(Paths.document,'milo-mic-off');
   let enabled=!muted.exists;
   let stream,subscription,loading=false,loaded=false,token=0,checking=false,asked=false;
@@ -36,7 +36,10 @@ export function microphone(web,active,cameraInterval){
       }
       if(id===token) send('window.loadKeyword()');
     }catch{
-      if(id===token) loading=false;
+      if(id===token){
+        loading=false;
+        send('window.speechFailed()');
+      }
     }
   }
   async function start(prompt=false){
@@ -56,13 +59,21 @@ export function microphone(web,active,cameraInterval){
       const id=++token;
       stream=new AudioModule.AudioStream({sampleRate:16000,channels:1,encoding:'int16'});
       let first=true;
-      const detect=createSoundDetector();
+      let lastMeter=-Infinity;
+      const detect=createSoundDetector(rms=>{
+        const now=Date.now();
+        if(now-lastMeter<(cameraInterval.current>100?500:95)) return;
+        lastMeter=now;
+        const db=Math.round(20*Math.log10(Math.max(1,rms)/32768));
+        send('window.inputLevel('+db+')');
+      });
+      let wakeUntil=0;
       subscription=stream.addListener('audioStreamBuffer',({data,sampleRate})=>{
         if(id!==token || !active.current) return;
-        // Send only an activity event during sleep, never the PCM stream.
+        // Forward the onset immediately on sound wake, before the camera resumes.
         const audible=detect(new Int16Array(data),sampleRate);
-        if(audible) send('window.soundActivity()');
-        if(cameraInterval.current>100 || !loaded) return;
+        if(audible){send('window.soundActivity()');wakeUntil=Date.now()+650}
+        if(!live?.current && (!loaded || (cameraInterval.current>100 && Date.now()>=wakeUntil))) return;
         const encoded=fromByteArray(new Uint8Array(data));
         if(!encoded) return;
         if(first){

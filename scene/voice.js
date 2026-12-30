@@ -1,4 +1,4 @@
-// Playback is paused. Archived cues and handlers live in audio/.
+// Reaction sounds are paused. Archived cues and handlers live in audio/.
 let keywordWorker,micOn=false,keywordReady=false;
 const micButton=document.getElementById('mic');
 let searchStart=-Infinity,callAt=-Infinity;
@@ -17,6 +17,10 @@ function callMilo(){
 }
 function search(now){
   const elapsed=now-searchStart;
+  if(listening && elapsed>=850){
+    target.x=0;target.y=-.13;target.mood='surprise';
+    return true;
+  }
   if(elapsed>=3400 || elapsed<0) return false;
   target.x=.72*Math.sin(Math.PI*2*elapsed/1650);
   target.y=-.12+.16*Math.sin(Math.PI*2*elapsed/2700);
@@ -24,12 +28,51 @@ function search(now){
   return true;
 }
 micButton.onclick=()=>report(micButton.textContent==='Mic settings'?'mic:settings':'mic:toggle');
+const inputLine=document.getElementById('input');
+const dbLine=document.getElementById('db');
+const levelBar=document.getElementById('level');
+const speechLine=document.getElementById('speech');
+let lastInput=-Infinity,lastProcessed=-Infinity,lastSound=-Infinity,speechError=false;
+function meterStatus(){
+  if(panel.hidden || document.hidden) return;
+  const now=performance.now();
+  if(!micOn || now-lastInput>2200){
+    levelBar.style.transform='scaleX(0)';
+    dbLine.textContent='— dBFS';
+    inputLine.textContent=micOn?'No audio frames':micButton.textContent;
+  }
+  const text=!micOn?'Speech paused':speechError?'Speech error · retry mic':
+    !keywordReady?'Loading speech…':rest.asleep?'Asleep · sound wake':
+    listening?'Listening…':now-lastProcessed>2500?'Waiting for speech engine':
+    'Listening for '+nameSound.textContent;
+  if(speechLine.textContent!==text) speechLine.textContent=text;
+}
+setInterval(meterStatus,500);
+window.inputLevel=db=>{
+  if(!micOn) return;
+  lastInput=performance.now();
+  if(panel.hidden || document.hidden) return;
+  inputLine.textContent=lastInput-lastSound<650?'Sound detected':db<=-90?'Silent input':db<-52?'Quiet':'Audio live';
+  dbLine.textContent=db+' dBFS';
+  levelBar.style.transform='scaleX('+Math.max(0,Math.min(1,(db+80)/75))+')';
+};
+window.speechFailed=()=>{
+  speechError=true;
+  keywordReady=false;
+  finishListening();
+  meterStatus();
+};
 window.micStatus=label=>{
   micButton.textContent=label;
   micOn=label==='Mic on';
+  meterStatus();
 };
 window.pauseKeyword=()=>{
   micOn=false;
+  lastInput=lastProcessed=lastSound=-Infinity;
+  micButton.textContent="Mic paused";
+  meterStatus();
+  if(listening){finishListening();manualUntil=until=0;heardLine.textContent="Listening paused"}
 
   keywordWorker?.postMessage('reset');
 
@@ -42,21 +85,32 @@ window.loadKeyword=()=>{
   const path=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
   keywordWorker=new Worker(path);
   URL.revokeObjectURL(path);
-  const boot=setTimeout(()=>report('mic:error'),12000);
-  keywordWorker.onerror=()=>{keywordReady=false;clearTimeout(boot);report('mic:error')};
+  const failed=()=>{window.speechFailed();report('mic:error')};
+  const boot=setTimeout(failed,12000);
+  keywordWorker.onerror=()=>{clearTimeout(boot);failed()};
   keywordWorker.onmessage=({data})=>{
-    if(data==='ready'){keywordReady=true;clearTimeout(boot);report('mic:ready')}
-    if(data==='wake' && micOn && !rest.asleep) callMilo();
+    if(data==='ready'){keywordReady=true;speechError=false;meterStatus();clearTimeout(boot);report('mic:ready')}
+    if(!micOn || document.hidden) return;
+    if(data==='processing'){if(lastProcessed===-Infinity)report('[Milo] speech engine processing');lastProcessed=performance.now();return}
+    if(data.partial){
+      if(listening) heardLine.textContent='Guess · '+data.partial;
+      return;
+    }
+    if(data==='wake') beginListening(true);
+    if(listening && typeof data==='object') runCommand(data.action,data.phrase);
   };
 };
 window.soundActivity=()=>{
-  if(!micOn || document.hidden) return;
+  lastSound=performance.now();
+  if(!micOn || document.hidden || playing) return;
   if(rest.asleep) callMilo();
   else rest.lastMotion=performance.now();
 };
 window.micAudio=(encoded,rate)=>{
-  if(!micOn || !keywordReady || rest.asleep || document.hidden) return;
+  if(!micOn || document.hidden || (!broadcast && (!keywordReady || rest.asleep))) return;
   let pcm=new Int16Array(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)).buffer);
+  if(broadcast) liveAudio(pcm,rate);
+  if(!keywordReady || rest.asleep) return;
   if(rate!==16000){
     const converted=new Int16Array(Math.round(pcm.length*16000/rate));
     for(let i=0;i<converted.length;i++) converted[i]=pcm[Math.floor(i*rate/16000)];
@@ -65,3 +119,89 @@ window.micAudio=(encoded,rate)=>{
   keywordWorker.postMessage(pcm.buffer,[pcm.buffer]);
 };
 
+
+const heardLine=document.getElementById('heard');
+const listenButton=document.getElementById('listen');
+const playButton=document.getElementById('play');
+let listening=false,playing=false,listenTimer;
+window.musicStatus=({label,title,playing:active,volume})=>{
+  playing=active;
+  playButton.textContent=active?'Pause':'Play';
+  document.getElementById('track').textContent=label+' · '+volume+'% '+title;
+  if(active) wake(performance.now());
+};
+function finishListening(){
+  clearTimeout(listenTimer);
+  if(listening) report('music:restore');
+  listening=false;
+  listenButton.textContent='Listen';
+}
+function beginListening(fromVoice){
+  if(!micOn || !keywordReady){
+    heardLine.textContent=micOn?'Speech not ready':'Enable mic first';
+    return;
+  }
+  clearTimeout(listenTimer);
+  if(!fromVoice) keywordWorker.postMessage('listen');
+  const now=performance.now();
+  wake(now);
+  if(frozen) freezeButton.click();
+  searchStart=fromVoice?now:-Infinity;
+  reaction=null;
+  listening=true;
+  target={x:0,y:-.13,mood:'surprise'};
+  manualUntil=until=now+5500;
+  heardLine.textContent=fromVoice?'Milo detected':'Manual listening';
+  meterStatus();
+  listenButton.textContent='Cancel';
+  report('music:duck');
+  listenTimer=setTimeout(()=>{
+    keywordWorker.postMessage('reset');
+    runCommand('','');
+  },5500);
+}
+function runCommand(action,phrase){
+  finishListening();
+  const now=performance.now();
+  wake(now);
+  manualUntil=now;
+  searchStart=-Infinity;
+  heardLine.textContent=phrase?'Heard · '+phrase:'Try again · say Milo';
+  if(action==='sleep'){
+    playing=false;
+    report('music:sleep');
+    reaction=null;
+    if(frozen) freezeButton.click();
+    rest.lastMotion=now-quietPeriod;
+    checkRest(now,[]);
+    return;
+  }
+  if(!action){callAt=-Infinity;callMilo();heardLine.textContent='No match · try again';return}
+  if(action==='wink') document.getElementById('wink').click();
+  if(action==='smile') reactTo('Hello',now);
+  if(['play','pause','next','previous','louder','softer'].includes(action)) report('music:'+action);
+  const direction=['next','right'].includes(action)?.82:['previous','left'].includes(action)?-.82:0;
+  target={x:action?direction:-.26,y:action?0:-.48,mood:!action?'sad':action==='cancel'?'neutral':'happy'};
+  manualUntil=until=now+1150;
+}
+listenButton.onclick=()=>{
+  if(!listening) return beginListening(false);
+  keywordWorker.postMessage('reset');
+  runCommand('cancel','cancel');
+};
+for(const id of ['previous','next','choose','play']){
+  document.getElementById(id).onclick=()=>{
+    if(listening) listenButton.click();
+    wake(performance.now());
+    report('music:'+(id==='play' && playing?'pause':id));
+  };
+}
+
+const nameSound=document.getElementById('nameSound');
+nameSound.onclick=()=>{
+  if(!keywordReady || listening) return;
+  const alternate=nameSound.textContent==='My-lo';
+  nameSound.textContent=alternate?'Mee-lo':'My-lo';
+  keywordWorker.postMessage(alternate?'mee':'my');
+  heardLine.textContent='Wake word · '+nameSound.textContent;
+};

@@ -153,14 +153,16 @@ test('mic autostarts, pauses, resumes and respects explicit off after reload',as
   const input=new Int16Array(1600);
   const sample=()=>buffer({data:input.buffer,sampleRate:16000});
   sample();
+  assert.ok(sent.some(line=>line.startsWith('window.inputLevel(-90)')));
   assert.ok(sent.at(-1).startsWith('window.micAudio('));
   for(const period of [225,500]){
     interval.current=period;
     sent.length=0;
     input.fill(0);sample();
-    assert.equal(sent.length,0);
+    assert.ok(!sent.includes("window.soundActivity();true;"));
     input[12]=6000;sample();
-    assert.deepEqual(sent,['window.soundActivity();true;']);
+    assert.equal(sent.at(-2),'window.soundActivity();true;');
+    assert.ok(sent.at(-1).startsWith('window.micAudio('));
   }
   await control.message('toggle');
   assert.equal(captures,0);
@@ -236,6 +238,13 @@ test('camera, model, gaze and touch',async t=>{
       return stream;
     };
   });
+  assert.ok(await page.evaluate(()=>panel.hidden && canvas.clientWidth===innerWidth));
+  await page.mouse.move(300,220);
+  await page.mouse.down();
+  await page.waitForFunction(()=>messages.includes('config:request'),null,{timeout:2500});
+  await page.mouse.up();
+  assert.equal(await page.isVisible('aside'),false);
+  await page.evaluate(()=>setConfiguration(true));
   // Camera startup must also work without a native message bridge.
   await page.evaluate(async ()=>{
     const get=navigator.mediaDevices.getUserMedia;
@@ -262,6 +271,7 @@ test('camera, model, gaze and touch',async t=>{
   for(const [i,bytes] of [...generated('modules'),...['face','runtime'].map(n=>fs.readFileSync('generated/'+n+'.milodata','base64'))].entries()){
     await page.evaluate(([i,bytes])=>parts[i].push(bytes),[i,bytes]);
   }
+  await page.evaluate(bytes=>{personParts.push(bytes);finishPeople()},fs.readFileSync('generated/person.milodata','base64'));
   await page.evaluate(bytes=>{
     handParts.push(bytes);
     finishHands();
@@ -273,6 +283,24 @@ test('camera, model, gaze and touch',async t=>{
   await page.waitForTimeout(600);
   assert.ok(await page.evaluate(()=>messages.includes('[Milo] background inference ready')));
   assert.ok(await page.evaluate(()=>messages.includes('[Milo] hand model ready')));
+  assert.ok(await page.evaluate(()=>personReady));
+  await page.evaluate(()=>bodyVisible(canvas,performance.now()));
+  await page.waitForFunction(()=>!personBusy);
+  assert.ok(await page.evaluate(()=>personReady));
+  if(process.env.PERSON_FIXTURE){
+    await page.evaluate(async bytes=>{
+      const image=new Image();
+      image.src='data:image/jpeg;base64,'+bytes;
+      await image.decode();
+      const frame=document.createElement('canvas');
+      frame.width=192;frame.height=144;
+      frame.getContext('2d').drawImage(image,0,0,192,144);
+      lastBodyCheck=-Infinity;
+      bodyVisible(frame,performance.now());
+    },fs.readFileSync(process.env.PERSON_FIXTURE,'base64'));
+    await page.waitForFunction(()=>!personBusy);
+    assert.ok(await page.evaluate(()=>bodyBoxes.length>0));
+  }
   await page.waitForFunction(()=>!!handDetector?.detectForVideo(canvas,performance.now()),null,{timeout:4000});
   await page.evaluate(()=>messages.length=0);
   assert.ok(await page.evaluate(()=>!!detector));
@@ -280,8 +308,16 @@ test('camera, model, gaze and touch',async t=>{
   assert.ok(await page.evaluate(()=>{follow({x:.9,y:.7},'neutral');return target.x>0&&target.y>0}));
   await page.mouse.click(480,270);
   assert.equal(await page.evaluate(()=>target.mood),'happy');
-  assert.deepEqual(await page.evaluate(()=>[panel.hidden,panel.offsetWidth,canvas.clientWidth,blinks]),[false,240,720,true]);
-  assert.ok(await page.isVisible('text=Milo · Debug 13'));
+  assert.deepEqual(await page.evaluate(()=>[panel.hidden,panel.offsetWidth,canvas.clientWidth,blinks]),[false,384,576,true]);
+  assert.ok(await page.isVisible('text=Configuration'));
+  await page.click('#alerts');
+  assert.ok(await page.evaluate(()=>messages.includes('alerts:open')));
+  assert.ok(await page.evaluate(()=>{
+    const sample=document.createElement('canvas');
+    sample.width=192;sample.height=144;
+    motionPhoto(sample);
+    return messages.pop().startsWith('alerts:photo:/9j/');
+  }));
   await page.click('text=Freeze eyes');
   const still=await page.evaluate(()=>canvas.toDataURL());
   await page.waitForTimeout(300);
@@ -291,7 +327,10 @@ test('camera, model, gaze and touch',async t=>{
   await page.click('text=Close');
   await page.mouse.move(300,220);
   await page.mouse.down();
-  await page.waitForSelector('aside:visible',{timeout:2500});
+  await page.waitForFunction(()=>messages.includes('config:request'),null,{timeout:2500});
+  assert.equal(await page.isVisible('aside'),false);
+  assert.ok(await page.evaluate(()=>messages.includes('config:lock')));
+  await page.evaluate(()=>setConfiguration(true));
   await page.mouse.up();
   await page.waitForFunction(()=>document.querySelector('output').textContent.includes('samples/s'));
   assert.equal(await page.evaluate(()=>target.mood),'happy');
@@ -320,7 +359,7 @@ test('camera, model, gaze and touch',async t=>{
   assert.equal(await page.evaluate(()=>panel.hidden && canvas.clientWidth===innerWidth),true);
   // Run the same decoded JPEG path used on tablets without WebView video.
   await page.evaluate(async ()=>{
-    if(panel.hidden) toggleDebug();
+    setConfiguration(true);
     window.ReactNativeWebView={postMessage:m=>messages.push(m)};
     preferNative=true;
     await startCamera('environment');
@@ -396,7 +435,7 @@ test('camera, model, gaze and touch',async t=>{
   await page.click('text=Rotate');
   await page.evaluate(()=>previewFrame(cameraSession,testFrame));
   assert.equal(await page.evaluate(()=>preview.height),640);
-  await page.evaluate(()=>{stopCamera();toggleDebug()});
+  await page.evaluate(()=>{stopCamera();setConfiguration(false)});
   // A non-speech transient must wake Milo before the keyword worker loads.
   assert.deepEqual(await page.evaluate(()=>{
     rest.asleep=rest.standby=true;
@@ -421,15 +460,43 @@ test('camera, model, gaze and touch',async t=>{
     micStatus('Mic on');
     // Keyword detection is active only when awake.
     rest.asleep=false;
-    if(!panel.hidden) toggleDebug();
+    setConfiguration(false);
   });
+  await page.evaluate(()=>{
+    setConfiguration(true);
+    inputLevel(-30);
+  });
+  assert.equal(await page.locator('#db').textContent(),'-30 dBFS');
+  assert.ok(await page.evaluate(()=>levelBar.style.transform!=='scaleX(0)'));
+  await page.evaluate(()=>{lastInput=-Infinity;meterStatus()});
+  assert.equal(await page.locator('#input').textContent(),'No audio frames');
+  await page.evaluate(()=>listenButton.click());
+  assert.ok(await page.evaluate(()=>listening && messages.includes('music:duck')));
+  if(process.env.NEXT_FIXTURE){
+    const wav=fs.readFileSync(process.env.NEXT_FIXTURE);
+    const pcm=Buffer.concat([Buffer.alloc(8000),wav.subarray(wav.indexOf('data')+8),Buffer.alloc(144000)]);
+    await page.evaluate(bytes=>micAudio(bytes,16000),pcm.toString('base64'));
+    await page.waitForFunction(()=>!listening);
+    assert.match(await page.locator('#heard').textContent(),/next/);
+    assert.ok(await page.evaluate(()=>messages.includes('music:next')));
+  }else await page.evaluate(()=>listenButton.click());
+  await page.evaluate(()=>{manualUntil=0;callAt=-Infinity});
   if(process.env.WAKE_FIXTURE){
+    await page.evaluate(()=>{messages.length=0;searchStart=-Infinity});
+    if(process.env.MEELO) await page.evaluate(()=>nameSound.click());
     const wav=fs.readFileSync(process.env.WAKE_FIXTURE);
     const pcm=Buffer.concat([Buffer.alloc(16000),wav.subarray(wav.indexOf('data')+8),Buffer.alloc(24000)]);
     await page.evaluate(samples=>{
       for(const part of samples) micAudio(part,16000);
     },Array.from({length:Math.ceil(pcm.length/3200)},(_,i)=>pcm.subarray(i*3200,(i+1)*3200).toString('base64')));
-  }else await page.evaluate(()=>callMilo());
+    await page.waitForFunction(()=>messages.includes('music:duck'),null,{timeout:3000});
+    if(process.env.EXPECT_NEXT){
+      await page.waitForFunction(()=>!listening);
+      assert.match(await page.locator('#heard').textContent(),/next/);
+      assert.ok(await page.evaluate(()=>messages.includes('music:next')));
+    }
+  }
+  await page.evaluate(()=>{if(listening)listenButton.click();callAt=-Infinity;callMilo()});
   await page.waitForFunction(()=>!rest.asleep && Number.isFinite(searchStart),null,{timeout:2500});
   assert.equal(await page.evaluate(()=>search(searchStart+400)&&target.x>.6&&search(searchStart+1200)&&target.x<-.6),true);
   assert.equal(await page.evaluate(()=>{pauseKeyword();return micOn}),false);
@@ -441,4 +508,33 @@ test('camera, model, gaze and touch',async t=>{
     await page.waitForTimeout(850);
     await page.screenshot({path:process.env.PREVIEW});
   }
+});
+
+test('local queue selection, volume, duck, wrap, auto advance and pause',async()=>{
+  const source=read('Music.js').replace(/^import .*$/gm,'').replace('export function','function');
+  let current,state;
+  const create=({uri})=>current={uri,addListener(_,fn){this.event=fn;return {remove(){}}},
+    play(){this.event({playing:true})},pause(){this.paused=true},remove(){this.removed=true}};
+  const pick=async()=>({assets:['one','two'].map(name=>({name,uri:name}))});
+  const web={current:{injectJavaScript(code){state=JSON.parse(code.slice('window.musicStatus('.length,-7))}}};
+  const queue=new Function('createAudioPlayer','getDocumentAsync',source+';return music')(create,pick)(web,{current:true});
+  await queue.command('play');
+  assert.equal(state.label,'Choose songs first');
+  await queue.command('choose');
+  await queue.command('play');
+  assert.equal(state.title,'one');
+  await queue.command('duck');
+  assert.ok(current.volume<.1);
+  await queue.command('restore');
+  await queue.command('louder');
+  assert.equal(state.volume,65);
+  await queue.command('previous');
+  assert.equal(current.uri,'two');
+  await queue.command('next');
+  current.event({didJustFinish:true});
+  assert.equal(current.uri,'two');
+  queue.pause();
+  assert.equal(state.playing,false);
+  queue.dispose();
+  assert.ok(current.removed);
 });
