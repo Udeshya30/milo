@@ -1,0 +1,32 @@
+// Measure short changes in energy as well as sustained sounds. Subtract the
+// DC offset so even a microphone with a biased signal can still detect quiet.
+export function createSoundDetector(){
+  let floor=0,primed=false;
+  return function detect(pcm,rate){
+    if(pcm.length<2) return false;
+    const size=Math.max(2,Math.round(rate*.01));
+    let energy=0,peak=0;
+    for(let i=0;i<pcm.length;i+=size){
+      const end=Math.min(pcm.length,i+size);
+      let sum=0,squares=0;
+      for(let j=i;j<end;j++){
+        sum+=pcm[j];
+        squares+=pcm[j]*pcm[j];
+      }
+      const n=end-i;
+      const power=Math.max(0,squares-sum*sum/n);
+      energy+=power;
+      peak=Math.max(peak,Math.sqrt(power/n));
+    }
+    const rms=Math.sqrt(energy/pcm.length);
+    if(!primed){
+      floor=rms;
+      primed=true;
+      return false;
+    }
+    const audible=rms>Math.max(65,2.15*floor) || peak>Math.max(135,3.4*floor);
+    const speed=rms<floor ? .22 : audible ? .035 : .09;
+    floor+=(rms-floor)*speed;
+    return audible;
+  };
+}

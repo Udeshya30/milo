@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "Milo",
+    "slug": "milo-eyes",
+    "version": "1.0.0",
+    "orientation": "landscape",
+    "backgroundColor": "#000000",
+    "android": {
+      "package": "com.milo.peteyes",
+      "permissions": ["android.permission.CAMERA", "android.permission.RECORD_AUDIO"]
+    }
+  }
+}

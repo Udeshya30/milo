@@ -1,0 +1,9 @@
+node_modules/
+.expo/
+dist/
+android/
+ios/
+generated/
+*.log
+.DS_Store
+expo-qr.png

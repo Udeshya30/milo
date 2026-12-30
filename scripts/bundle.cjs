@@ -1,0 +1,24 @@
+const fs = require('node:fs');
+const root = 'node_modules/@mediapipe/tasks-vision/';
+fs.mkdirSync('generated', {recursive:true});
+fs.copyFileSync(root+'wasm/vision_wasm_internal.wasm','generated/runtime.milodata');
+fs.copyFileSync('face_landmarker.task','generated/face.milodata');
+fs.copyFileSync('hand_landmarker.task','generated/hand.milodata');
+const code = ['vision_bundle.mjs','wasm/vision_wasm_internal.js'].map(file =>
+  fs.readFileSync(root+file,'base64'));
+fs.writeFileSync('generated/modules.js','export default '+JSON.stringify(code)+';\n');
+const scene = ['eyes','attention','gestures','sleep','debug','voice','faceWorker','tracking','main'].map(file=>fs.readFileSync('scene/'+file+'.js','utf8')).join('\n');
+fs.writeFileSync('generated/scene.js','export default '+JSON.stringify(scene)+';\n');
+
+// Package the offline keyword worker without runtime code generation.
+const speechRoot='node_modules/pocketsphinx.js/webapp/js/';
+const binary=fs.readFileSync(speechRoot+'pocketsphinx.wasm','base64');
+const loader=fs.readFileSync(speechRoot+'pocketsphinx.js','utf8')
+  .replace(/function craftInvokerFunction.*?return invokerFunction}/,()=>fs.readFileSync('scripts/invoker.js','utf8'))
+  .replace(/function createNamedFunction\(name,body\)\{.*?\)\(body\)\}/,
+    'function createNamedFunction(name,body){return function(){return body.apply(this,arguments)}}')
+  .replace('return(new Function("dynCall","rawFunction",body))(dynCall,rawFunction)',
+    'return function(...args){return dynCall(rawFunction,...args)}');
+if(loader.includes('new Function(') || loader.includes('new_(Function,')) throw Error('Unexpected recognizer wrapper');
+const bootstrap=`var Module={wasmBinary:Uint8Array.from(atob("${binary}"),c=>c.charCodeAt(0)),print:()=>{},printErr:()=>{},onRuntimeInitialized:listen};\n`;
+fs.writeFileSync('generated/keyword.milodata',fs.readFileSync('scripts/keyword.js','utf8')+'\n'+bootstrap+loader);
