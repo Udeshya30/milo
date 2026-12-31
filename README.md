@@ -24,7 +24,7 @@ The [Face Landmarker model](https://storage.googleapis.com/mediapipe-models/face
 
 ## Configuration
 
-Milo starts with full-screen eyes. Hold the eyes for 0.75 seconds. The first person to do this sets and confirms the configuration password on this installation, so set it before handing the tablet to anyone else. Use at least eight characters and keep a copy somewhere safe. There is no default password or recovery code. The app stores a salted bcrypt verifier in Expo SecureStore. Expo Go and a standalone APK have separate app storage.
+Milo starts with full-screen eyes. Hold the eyes for 0.75 seconds. On a fresh installation unlock configuration with `test`. Anyone who knows the default can access settings, so use **Change password** before enabling remote camera access. Choose at least eight characters. Existing passwords survive updates and replace the default completely. There is no recovery code. The app stores a salted bcrypt verifier in Expo SecureStore. Expo Go and a standalone APK have separate app storage.
 
 Later holds require the password. Five incorrect attempts start a 30-second wait. Scroll to **Change password** to replace it using the current password. **Close**, Android Back from Configuration, backgrounding, or reloading locks access again. This is a local settings lock. Closing it leaves existing Telegram monitoring and remote access running. A small stop control appears during remote capture or live viewing. Android permission and privacy indicators are independent of Milo.
 
@@ -146,4 +146,4 @@ npx expo prebuild --platform android --no-install
 node scripts/sign-android.cjs
 ```
 
-Install the verified APK from `releases/`. Expo Go and the standalone app have separate storage. Close Expo Go before setup to avoid two clients polling the same Telegram bot. Grant permissions, hold the eyes to configure a password and pair Telegram again.
+Install the verified APK from `releases/`. Expo Go and the standalone app have separate storage. Close Expo Go before setup to avoid two clients polling the same Telegram bot. Grant permissions, hold the eyes to unlock configuration and pair Telegram again.

@@ -10,14 +10,17 @@ function fixture(){
   const lock=create(store,randomBytes);
   return {lock,store,verify:(mode,password,repeat=password,current='')=>lock.verify({mode,password,repeat,current},()=>true)};
 }
-test('first-use confirmation, persistence, change and cancellation',async()=>{
+test('default works until a personal password is saved, including after restart',async()=>{
   const {lock,store,verify}=fixture();
-  assert.equal(await lock.configured(),false);
-  assert.match(await verify('create','short'),/8 characters/);
-  assert.match(await verify('create','example one','example two'),/match/);
-  assert.match(await verify('create','é'.repeat(37)),/72 bytes/);
-  assert.equal(await verify('create','example one'),null);
-  assert.equal(await create(store,randomBytes).configured(),true);
+  assert.match(await verify('unlock','wrong'),/Incorrect/);
+  assert.equal(await verify('unlock','test'),null);
+  const change=(next,repeat=next)=>verify('change',next,repeat,'test');
+  assert.match(await change('short'),/8 characters/);
+  assert.match(await change('example one','example two'),/match/);
+  assert.match(await change('é'.repeat(37)),/72 bytes/);
+  assert.equal(await change('example one'),null);
+  const reopened=create(store,randomBytes);
+  assert.match(await reopened.verify({mode:'unlock',password:'test'},()=>true),/Incorrect/);
   assert.ok(!(await store.getItemAsync()).includes('example one'));
   assert.ok(await verify('create','another example'));
   assert.equal(await verify('unlock','example one'),null);
@@ -32,9 +35,14 @@ test('first-use confirmation, persistence, change and cancellation',async()=>{
 });
 test('repeated incorrect entries throttle even after reopening',async()=>{
   const {store,verify}=fixture();
-  await verify('create','example one');
   for(let i=0;i<4;i++) assert.match(await verify('unlock','wrong'),/Incorrect/);
   assert.match(await verify('unlock','wrong'),/30 seconds/);
   const reopened=create(store,randomBytes);
-  assert.match(await reopened.verify({mode:'unlock',password:'example one'},()=>true),/Try again/);
+  assert.match(await reopened.verify({mode:'unlock',password:'test'},()=>true),/Try again/);
+});
+
+test('invalid secure storage does not restore the default',async()=>{
+  const {store,verify}=fixture();
+  await store.setItemAsync(null,'{}');
+  await assert.rejects(verify('unlock','test'),/Invalid lock record/);
 });
