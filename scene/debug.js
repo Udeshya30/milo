@@ -106,7 +106,7 @@ ${[['Happiness','#ffd06e'],['Energy','#62ebbc'],['Curiosity','#7abfff'],['Affect
 <h2>Expressions</h2>
 <footer><span>Touch only</span><section><button>Blinks on</button><button>Freeze eyes</button></section></footer>
 <h2>Access</h2>
-<button id="changePass">Change password</button>`;
+<button id="changePass">Change password</button><small>Milo by Udeshya Kumar</small>`;
 document.body.append(panel);
 const preview=panel.querySelector('canvas');
 const pen=preview.getContext('2d');

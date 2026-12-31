@@ -8,8 +8,22 @@
     "android": {
       "versionCode": 6,
       "package": "com.milo.peteyes",
-      "blockedPermissions": ["android.permission.ACTIVITY_RECOGNITION"],
-      "permissions": ["android.permission.CAMERA", "android.permission.RECORD_AUDIO"]
-    }
+      "blockedPermissions": [
+        "android.permission.ACTIVITY_RECOGNITION",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/milo-icon.png",
+        "backgroundColor": "#030b1a"
+      }
+    },
+    "icon": "./assets/milo-icon.png",
+    "plugins": [
+      "./scripts/with-milo-branding.cjs"
+    ]
   }
 }
