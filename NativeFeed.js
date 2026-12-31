@@ -1,10 +1,63 @@
-import React,{useEffect,useRef} from 'react';
+import React,{useEffect,useRef,useLayoutEffect,useState} from 'react';
 import {CameraView} from 'expo-camera';
 import {File} from 'expo-file-system';
 
-// Some tablet WebViews never settle getUserMedia. Sample the native camera
-// serially on those devices, removing Expo's temporary JPEG before delivery.
-export default function NativeFeed({request,web,cameraInterval}){
+// CameraX cannot take JPEGs while bound for video. On tablets without a
+// working GL texture, temporarily replace the JPEG sampler with a muted recorder.
+export default function NativeFeed({request,web,cameraInterval,photoCamera,videoMode}){
+  const [recording,setRecording]=useState(false);
+  const pending=useRef(null),recorder=useRef(null);
+  useLayoutEffect(()=>{
+    if(!videoMode) return;
+    const notify=seconds=>web.current?.injectJavaScript(
+      'window.nativeRecording('+request.id+','+seconds+');true;');
+    const handle={
+      recordAsync(options){
+        if(pending.current) return Promise.reject(Error('Camera busy'));
+        return new Promise((resolve,reject)=>{
+          const job={options,started:false};
+          job.finish=(clip,error)=>{
+            if(pending.current!==job) return;
+            clearTimeout(job.timer);
+            pending.current=null;
+            notify(0);
+            setRecording(false);
+            if(error) reject(error);
+            else resolve(clip);
+          };
+          job.timer=setTimeout(()=>job.finish(null,Error('Recorder startup timeout')),8000);
+          pending.current=job;
+          notify(options.maxDuration);
+          setRecording(true);
+        });
+      },
+      stopRecording(){
+        const job=pending.current;
+        if(job?.started) recorder.current?.stopRecording();
+        else job?.finish(null);
+      }
+    };
+    photoCamera.current=handle;
+    return ()=>{
+      photoCamera.current=null;
+      handle.stopRecording();
+    };
+  },[videoMode,photoCamera,request.id,web]);
+  async function record(){
+    const job=pending.current;
+    if(!job || job.started) return;
+    job.started=true;
+    clearTimeout(job.timer);
+    try{job.finish(await recorder.current.recordAsync(job.options))}
+    catch(error){job.finish(null,error)}
+  }
+  if(recording) return <CameraView ref={recorder} mode="video" mute videoQuality="480p"
+    style={{position:'absolute',width:160,height:120}} facing={request.side}
+    onCameraReady={record} onMountError={()=>pending.current?.finish(null,Error('Recorder unavailable'))}/>;
+  return <StillFeed request={request} web={web} cameraInterval={cameraInterval}/>;
+}
+
+function StillFeed({request,web,cameraInterval}){
   const camera=useRef(null);
   const running=useRef(false);
   const alive=useRef(true);

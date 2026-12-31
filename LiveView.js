@@ -1,3 +1,4 @@
+import {tabletViewerAvailable,openTabletView} from './TabletLive';
 import Constants from 'expo-constants';
 
 // The Expo host serves only the viewer and the WebRTC handshake on the LAN.
@@ -5,6 +6,7 @@ const host=Constants.expoConfig?.hostUri?.split(':')[0];
 const localHost=!!host && /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)[0-9.]+$/.test(host);
 if(__DEV__) console.info('[Milo] live LAN host '+(localHost?'available':'missing'));
 export function openLive(inject,notify,display){
+  if(tabletViewerAvailable) return openTabletView(inject,notify,display);
   if(!localHost){
     notify('Live requires an Expo host on a private Wi-Fi network.');
     return null;

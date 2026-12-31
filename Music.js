@@ -7,7 +7,7 @@ export function music(web,active){
   let timeout,picking=false,disposed=false;
   function display(label){
     const title=tracks[position]?.name || '';
-    const state={label,title,playing:running,volume:Math.round(volume*100)};
+    const state={label,title,playing:running && confirmed,volume:Math.round(volume*100)};
     web.current?.injectJavaScript('window.musicStatus('+JSON.stringify(state)+');true;');
   }
   function level(){
@@ -46,6 +46,9 @@ export function music(web,active){
           }else if(status.playing && running){
             clearTimeout(timeout);
             if(!confirmed){confirmed=true;display('Playing')}
+          }else if(confirmed && running && status.playing===false){
+            confirmed=false;
+            display(status.isBuffering?'Buffering':'Paused');
           }
         });
       }

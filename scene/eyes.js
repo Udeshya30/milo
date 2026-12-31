@@ -7,8 +7,36 @@ function lidCycle(elapsed,closing,hold,opening){
   return 1-ease((elapsed-closing-hold)/opening);
 }
 
-function paintEyes(c,w,h,x,y,{happy,sad,surprise,grumpy},blink,time,pose){
+function paintEyes(c,w,h,x,y,{happy,sad,surprise},blink,time,pose){
   if(pose) happy=Math.max(happy,pose.smile*.78);
+  if(pose?.up) y+=(-1-y)*pose.up;
+  if(pose?.weatherLook){
+    x+=(-.83-x)*pose.weatherLook;
+    y+=(.92-y)*pose.weatherLook;
+  }
+  if(pose?.startled) surprise=Math.max(surprise,pose.startled);
+  const joy=pose?.joy||0;
+  const bolt=pose?.bolt||0;
+  if(joy){
+    sad*=1-joy;surprise*=1-joy;
+    happy=happy*(1-joy)+pose.smile*joy;
+    x*=1-joy;y*=1-joy;
+  }
+  let grumpy=pose?.annoyed||0;
+  if(grumpy){
+    const a=grumpy;
+    happy*=1-a;sad*=1-a;surprise*=1-a;
+    x=x*(1-a)+(pose.glare||0);y+=(.24-y)*a;
+  }
+  // Evening relaxes the entire oval so the upper contour stays curved.
+  // Keep the lower edge anchored as the eyes soften.
+  const relax=pose?.roundLids ? .32*pose.tired : 0;
+  const tired=pose?.roundLids ? 0 : pose?.tired||0;
+  if(pose?.pout){
+    const a=pose.pout;
+    happy*=1-a;grumpy*=1-a;surprise*=1-a;sad+=(1-sad)*a;
+    x*=1-a;y+=(.29-y)*a;
+  }
   const hush=pose?.inward||0;
   x*=1-hush;
   y=y*(1-hush)+.22*hush;
@@ -25,12 +53,14 @@ function paintEyes(c,w,h,x,y,{happy,sad,surprise,grumpy},blink,time,pose){
   }
   for(const side of [-1,1]){
     c.save();
-    c.translate(w/2+side*r*1.44,h/2+r*(.018*breathing+.06*y-.055*happy-(pose?.lift||0)));
-    c.scale(r,r*(1+.013*breathing+.09*surprise-.09*happy));
+    const tilt=side*(pose?.curious||0);
+    c.translate(w/2+r*(side*1.44+(pose?.lean||0)),h/2+r*(relax+.11*tilt+.018*breathing+.06*y-.055*happy-(pose?.lift||0)));
+    c.scale(r,r*(1-relax+.013*breathing+.09*surprise-.09*happy+(pose?.stretch||0)));
+    if(tilt) c.scale(1-.075*tilt,1-.075*tilt);
     c.rotate(side*(sad*.29-grumpy*.27));
     const lid=pose?Math.max(pose.close,pose.side===side?pose.wink:0):blink;
     // Slide the lids across the iris without changing pupil proportions.
-    const wink=pose?.side===side && pose.wink>0;
+    const wink=joy>0 || (pose?.side===side && pose.wink>0);
     const edge=wink ? .24 : -.04;
     const mid=wink?-.20:.16;
     if(lid>.65){
@@ -71,9 +101,9 @@ function paintEyes(c,w,h,x,y,{happy,sad,surprise,grumpy},blink,time,pose){
     shell.addColorStop(1,'#b6dee9');
     c.beginPath(); c.ellipse(0,0,1,1.045,0,0,Math.PI*2); c.clip();
     c.beginPath();
-    const top=-1.14+.61*grumpy+.42*sad;
+    const top=-1.14+.61*grumpy+.42*sad+.89*tired;
     const bottom=1.14-.49*happy;
-    c.moveTo(-1.2,top); c.quadraticCurveTo(0,top+.37*sad,1.2,top);
+    c.moveTo(-1.2,top); c.quadraticCurveTo(0,top+.37*sad+.18*tired,1.2,top);
     c.lineTo(1.2,bottom);c.quadraticCurveTo(0,bottom-1.05*happy,-1.2,bottom);c.closePath();
     c.clip();c.fillStyle=shell;c.fillRect(-1.2,-1.2,2.4,2.4);
     c.translate(.36*x-side*(.045+.17*hush),.32*y-.08*happy+.12*sad);
@@ -86,10 +116,134 @@ function paintEyes(c,w,h,x,y,{happy,sad,surprise,grumpy},blink,time,pose){
     const pupil=c.createLinearGradient(0,-.8,0,.8);
     pupil.addColorStop(0,'#101c32');pupil.addColorStop(.6,'#030916');pupil.addColorStop(1,'#082338');
     oval(0,-.045,.79,.815,pupil);
+    if(pose?.heart){c.save();c.globalAlpha=1-pose.heart}
     oval(-.31,-.43,.224,.224,'#fff');
     oval(.17,-.61,.084,.084,'#e5ffff');
     oval(.42,.39,.103,.103,'#9cf6ff');
+    if(pose?.heart){
+      c.restore();
+      c.save();
+      c.globalAlpha=pose.heart;
+      const size=pose.heart*(.99+.045*Math.cos(pose.hearts/130));
+      c.translate(0,-.015);c.scale(size,size);
+      heartPath(c);
+      const pink=c.createLinearGradient(0,-.8,0,.8);
+      pink.addColorStop(0,'#ff82b9');
+      pink.addColorStop(.48,'#ff286b');
+      pink.addColorStop(1,'#e60042');
+      c.fillStyle=pink;c.fill();
+      c.lineWidth=.045;c.lineJoin='round';c.strokeStyle='#fff2f7';c.stroke();
+      oval(-.43,-.52,.115,.075,'#fff');
+      c.restore();
+    }
+    if(pose?.star){
+      c.save();
+      c.globalAlpha=pose.star;
+      c.translate(0,-.055);
+      c.rotate(side*(1-pose.star)*.65);
+      c.beginPath();
+      for(let i=0;i<10;i++){
+        const angle=i*Math.PI/5-Math.PI/2;
+        const length=(i%2 ? .29 : .61)*pose.star;
+        c.lineTo(length*Math.cos(angle),length*Math.sin(angle));
+      }
+      c.closePath();c.lineJoin='round';c.lineWidth=.045;
+      c.fillStyle='#ffdb58';c.strokeStyle='#fff6c3';c.fill();c.stroke();
+      c.restore();
+    }
+    if(bolt){
+      c.save();
+      c.globalAlpha=bolt;
+      c.scale(.65+.35*bolt,.65+.35*bolt);
+      c.beginPath();
+      c.moveTo(.19,-.61);c.lineTo(-.32,.03);c.lineTo(-.04,.03);
+      c.lineTo(-.18,.46);c.lineTo(.34,-.19);c.lineTo(.06,-.19);c.closePath();
+      c.fillStyle='#ffdb60';c.strokeStyle='#fff6bc';c.lineWidth=.04;c.lineJoin='round';
+      c.fill();c.stroke();c.restore();
+    }
     if(sad>.01) oval(-.08,.57,.36,.09,'rgba(168,234,255,'+sad*.75+')');
     c.restore();
   }
+  if(pose?.angerMark) drawAngerMark(c,w,h,r,pose);
+  if(pose?.blush) drawAffection(c,w,h,r,pose);
+  if(pose?.twinkle!==undefined) drawChargeStars(c,w,h,r,pose.twinkle);
+}
+
+// Four rounded creases make the cartoon anger symbol above the right eye.
+function drawAngerMark(c,w,h,r,pose){
+  const size=r*.26*pose.angerMark*pose.pulse;
+  c.save();
+  c.translate(w/2+r*(2.04+pose.lean),h/2-r*(1.14+pose.lift));
+  c.rotate(-.18+pose.lean*.42);
+  c.scale(size,size);
+  c.globalAlpha=pose.angerMark;
+  c.lineCap='round';
+  c.lineWidth=.22;
+  c.strokeStyle='#ff5567';
+  c.beginPath();
+  for(let i=0;i<4;i++){
+    c.moveTo(.18,.98);
+    c.bezierCurveTo(.18,.41,.41,.18,.98,.18);
+    c.rotate(Math.PI/2);
+  }
+  c.stroke();
+  c.restore();
+}
+
+function drawChargeStars(c,w,h,r,time){
+  for(const side of [-1,1]){
+    for(let i=0;i<3;i++){
+      const t=(time-290-i*420-(side===1?90:0))/1050;
+      if(t<=0 || t>=1) continue;
+      const size=r*Math.sin(Math.PI*t)*(i===1?.105:.165);
+      c.save();
+      c.translate(w/2+side*r*(2.39+.33*t-.28*(i%2)),h/2-r*(.32+.68*t+.32*(i%2)));
+      c.rotate(side*(t-.5)*.8);
+      c.scale(size,size);
+      c.fillStyle=i===1?'#ffdc67':'#81ffe6';
+      c.beginPath();c.moveTo(0,-1);
+      for(let j=0;j<4;j++){
+        c.quadraticCurveTo(.09,-.09,1,0);
+        c.rotate(Math.PI/2);
+      }
+      c.fill();c.restore();
+    }
+  }
+}
+
+function drawAffection(c,w,h,r,pose){
+  for(const side of [-1,1]){
+    c.save();
+    c.translate(w/2+r*(side*1.68+pose.lean),h/2+r*(.52-pose.lift));
+    c.globalAlpha=pose.blush*.78;
+    c.strokeStyle='#ff8d9c';c.lineWidth=.047*r;c.lineCap='round';
+    c.beginPath();
+    for(const x of [-.13,0,.13]){
+      c.moveTo(r*(x-.035),r*.06);c.lineTo(r*(x+.035),-r*.06);
+    }
+    c.stroke();c.restore();
+    if(pose.hearts===undefined) continue;
+    for(let i=0;i<2;i++){
+      const age=pose.hearts-i*560-(side===1?220:0);
+      if(age<0) continue;
+      const t=(age%1400)/1400;
+      const size=r*(i ? .115 : .165)*Math.sin(Math.PI*t);
+      c.save();
+      c.translate(w/2+r*side*(1.74+.51*t+.09*Math.sin(t*7)),h/2-r*(.24+t*1.12));
+      c.rotate(side*(.18+.15*Math.sin(t*6)));
+      c.scale(size,size);c.globalAlpha=pose.blush;
+      c.fillStyle=i?'#ffb7c5':'#ff6589';
+      heartPath(c);
+      c.fill();c.restore();
+    }
+  }
+}
+
+function heartPath(c){
+  c.beginPath();c.moveTo(0,.8);
+  c.bezierCurveTo(-.25,.56,-.88,.16,-.88,-.33);
+  c.bezierCurveTo(-.88,-.88,-.26,-1,0,-.47);
+  c.bezierCurveTo(.26,-1,.88,-.88,.88,-.33);
+  c.bezierCurveTo(.88,.16,.25,.56,0,.8);
+  c.closePath();
 }

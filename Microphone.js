@@ -60,7 +60,9 @@ export function microphone(web,active,cameraInterval,live){
       stream=new AudioModule.AudioStream({sampleRate:16000,channels:1,encoding:'int16'});
       let first=true;
       let lastMeter=-Infinity;
-      const detect=createSoundDetector(rms=>{
+      let standout=false;
+      const detect=createSoundDetector((rms,abovePlayback)=>{
+        standout=abovePlayback;
         const now=Date.now();
         if(now-lastMeter<(cameraInterval.current>100?500:95)) return;
         lastMeter=now;
@@ -72,7 +74,10 @@ export function microphone(web,active,cameraInterval,live){
         if(id!==token || !active.current) return;
         // Forward the onset immediately on sound wake, before the camera resumes.
         const audible=detect(new Int16Array(data),sampleRate);
-        if(audible){send('window.soundActivity()');wakeUntil=Date.now()+650}
+        if(audible || standout){
+          send(standout?'window.soundActivity(true)':'window.soundActivity()');
+          wakeUntil=Date.now()+650;
+        }
         if(!live?.current && (!loaded || (cameraInterval.current>100 && Date.now()>=wakeUntil))) return;
         const encoded=fromByteArray(new Uint8Array(data));
         if(!encoded) return;
@@ -97,7 +102,7 @@ export function microphone(web,active,cameraInterval,live){
   return {
     reset(){loaded=false;pause();status(enabled?'Starting mic':'Mic off')},
     background:pause,
-    foreground:start,
+    foreground(){if(enabled) return start();status('Mic off')},
     async message(action){
       if(action==='settings'){await Linking.openSettings().catch(()=>status('Retry mic'));return}
       if(action==='ready' || action==='error'){

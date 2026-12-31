@@ -17,7 +17,7 @@ function Button({label,press,disabled}){
     <Text style={{fontWeight:'700',color:'#83f1d7',textAlign:'center'}}>{label}</Text>
   </Pressable>;
 }
-export default function TelegramAlerts({bridge,web,active,camera,setVideoMode,liveMic}){
+export default function TelegramAlerts({bridge,web,active,camera,cameraAvailable,setVideoMode,liveMic,showPower}){
   const [visible,show]=useState(false);
   const [account,setAccount]=useState(null);
   const [token,setToken]=useState('');
@@ -139,6 +139,15 @@ export default function TelegramAlerts({bridge,web,active,camera,setVideoMode,li
     }catch{setNotice('Setup failed. Check network, token and bot settings. Use a new dedicated bot.')}
     finally{setBusy(false)}
   }
+  async function recordClip(run,signal){
+    // Switching CameraX modes remounts the view. Only use a ready video handle.
+    for(let i=0;i<100;i++){
+      if(signal.aborted || !active.current) return 'Cancelled';
+      if(camera.current?.recordAsync) return motionClip(camera.current,run,signal);
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    return 'Camera did not start recording. Retry the camera in Milo.';
+  }
   async function photo(encoded,continued){
     const run=session.current;
     if(!run || !active.current || upload.current || oneshot.current || Date.now()<run.next) return;
@@ -148,7 +157,7 @@ export default function TelegramAlerts({bridge,web,active,camera,setVideoMode,li
     run.next=run.lastSent+run.cooldown*1000-250;
     const controller=upload.current=new AbortController();
     setSharing(run.video?'Recording':'Photo');
-    const clip=run.video ? motionClip(camera.current,run,run.clip.signal) : null;
+    const clip=run.video ? recordClip(run,run.clip.signal) : null;
     status(clip?'Recording…':'Sending…');
     let sent=false;
     let file,stage='Camera';
@@ -156,7 +165,7 @@ export default function TelegramAlerts({bridge,web,active,camera,setVideoMode,li
       // Prefer the larger still, but keep the triggering frame in memory as fallback.
       let jpeg;
       try{
-        const still=!run.video && await camera.current?.takePictureAsync({quality:.82,shutterSound:false});
+        const still=!run.video && await camera.current?.takePictureAsync?.({quality:.82,shutterSound:false});
         if(still?.uri){
           file=new File(still.uri);
           jpeg=await file.bytes();
@@ -198,7 +207,7 @@ export default function TelegramAlerts({bridge,web,active,camera,setVideoMode,li
   }
   function begin(video){
     if(!active.current || !account) return 'Milo must be open';
-    if(video && !camera.current) return 'Video needs the Android live camera';
+    if(video && !cameraAvailable) return 'Camera unavailable. Turn on or retry Camera in Milo.';
     if(config.current.filter==='unknown' && !faces.current.length) return 'Save a familiar face on the tablet first';
     stopCapture();
     session.current={...account,...config.current,video,clip:video?new AbortController():null,next:Date.now()+2500};
@@ -250,12 +259,8 @@ export default function TelegramAlerts({bridge,web,active,camera,setVideoMode,li
     status(cmd.type==='video'?'Remote video…':'Remote photo…');
     try{
       if(cmd.type==='video'){
-        if(!session.current?.video){
-          setVideoMode(true);
-          await new Promise(resolve=>setTimeout(resolve,2200));
-        }
-        if(signal.aborted || !active.current) return;
-        const result=await motionClip(camera.current,{...account,duration:cmd.duration||config.current.duration},signal);
+        if(!session.current?.video) setVideoMode(true);
+        const result=await recordClip({...account,duration:cmd.duration||config.current.duration},signal);
         if(!signal.aborted && result!=='Video sent') notify(result);
       }else{
         const encoded=await new Promise(resolve=>{
@@ -291,7 +296,7 @@ export default function TelegramAlerts({bridge,web,active,camera,setVideoMode,li
       return liveSession.current?'Preparing a private link…':'Live viewer unavailable.';
     }
     if(kind==='active'){
-      if(!camera.current) return 'Video needs the Android live camera.';
+      if(!cameraAvailable) return 'Camera unavailable. Turn on or retry Camera in Milo.';
       until.current=0;
       configure({media:'both',schedule:null});
       const error=session.current?.video ? null : begin(true);
@@ -303,7 +308,7 @@ export default function TelegramAlerts({bridge,web,active,camera,setVideoMode,li
     }
     if(kind==='photo'||kind==='video'){
       if(oneshot.current || upload.current) return 'Busy sending media. Try again shortly.';
-      if(kind==='video' && !camera.current) return 'Video requires the live Android camera.';
+      if(kind==='video' && !cameraAvailable) return 'Camera unavailable. Turn on or retry Camera in Milo.';
       requestMedia(cmd);
       return kind==='video'?'Requesting a silent clip…':'Requesting a photo…';
     }
@@ -314,8 +319,8 @@ export default function TelegramAlerts({bridge,web,active,camera,setVideoMode,li
     }
     if(kind==='filter' && cmd.filter==='unknown' && !faces.current.length)
       return 'Save a familiar face locally on Milo before choosing unknown.';
-    if((cmd.media==='both' || (['arm','schedule'].includes(kind) && config.current.media==='both')) && !camera.current)
-      return 'Live camera unavailable. Try /media photo.';
+    if((cmd.media==='both' || (['arm','schedule'].includes(kind) && config.current.media==='both')) && !cameraAvailable)
+      return 'Camera unavailable. Turn on or retry Camera in Milo.';
     if(kind==='arm'){
       configure({schedule:null});
       until.current=cmd.minutes?Date.now()+cmd.minutes*60000:0;
@@ -372,7 +377,7 @@ export default function TelegramAlerts({bridge,web,active,camera,setVideoMode,li
   const close=()=>{clearTimeout(enrolling.current);enrolling.current=null;show(false);if(!busy){setToken('');setPair(null)}};
   return <>
     {(!!sharing || liveLabel==='LIVE' || liveLabel==='Live connecting') && <Pressable accessibilityRole="button" accessibilityLabel="Stop sharing" onPress={disarm}
-      hitSlop={10} style={{position:'absolute',left:12,top:10,backgroundColor:'#230f12',padding:8,borderRadius:16}}>
+      hitSlop={10} style={{position:'absolute',left:showPower?52:12,top:10,backgroundColor:'#230f12',padding:8,borderRadius:16}}>
       <Text style={{color:'#ff938d',fontWeight:'600'}}>● {liveLabel.startsWith('Live connecting')||liveLabel==='LIVE'?'Live':sharing} · Stop</Text>
     </Pressable>}
     <Modal visible={visible} transparent onRequestClose={close} supportedOrientations={['landscape']}>

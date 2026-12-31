@@ -1,7 +1,7 @@
 // Measure short changes in energy as well as sustained sounds. Subtract the
 // DC offset so even a microphone with a biased signal can still detect quiet.
 export function createSoundDetector(onLevel){
-  let floor=0,primed=false;
+  let floor=0,primed=false,recentPeak=0;
   return function detect(pcm,rate){
     if(pcm.length<2) return false;
     const size=Math.max(2,Math.round(rate*.01));
@@ -19,7 +19,11 @@ export function createSoundDetector(onLevel){
       peak=Math.max(peak,Math.sqrt(power/n));
     }
     const rms=Math.sqrt(energy/pcm.length);
-    onLevel?.(rms);
+    // During playback only a transient well above the recent speaker level
+    // should interrupt Milo. Decay in sample time, independent of buffer size.
+    const standout=primed && peak>Math.max(270,recentPeak*2.25);
+    recentPeak=Math.max(peak,recentPeak*Math.exp(-pcm.length/(rate*2)));
+    onLevel?.(rms,standout);
     if(!primed){
       floor=rms;
       primed=true;

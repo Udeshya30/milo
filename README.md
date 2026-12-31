@@ -4,15 +4,97 @@
 
 ## Try it on Android
 
-Use Node 24 and Expo Go compatible with SDK 58. Run `npm ci` on a fresh checkout, then `npm start`. Keep the computer and Android device on the same Wi-Fi and scan the terminal QR in Expo Go. Allow camera access. Keep Metro running while testing. On first launch the device loads about 23 MB of tracking assets from Metro.
+Use Node 24 and Expo Go compatible with SDK 58. Run `npm ci` on a fresh checkout, then `npm start`. Keep the computer and Android device on the same Wi-Fi and scan the terminal QR in Expo Go. Allow camera access. Keep Metro running while testing. On first launch the device loads about 48 MB of tracking and recognition assets from Metro.
 
-Tap to cycle through happy, sad, surprised, grumpy and neutral. Drag to guide the eyes. Tracking resumes about two seconds after release. Without permission Milo still responds to touch. Open Configuration and tap **Allow camera** to retry permission. If Android blocks further prompts, tap **Open settings** and enable Camera under Permissions for Expo Go. Return to Milo to recheck. If the preview reports a camera error, tap **Retry camera**.
+Tap to cycle through happy, sad, surprised and neutral. Drag to guide the eyes. Tracking resumes about two seconds after release. Without permission Milo still responds to touch. Open Configuration and tap **Allow camera** to retry permission. If Android blocks further prompts, tap **Open settings** and enable Camera under Permissions for Expo Go. Return to Milo to recheck. If the preview reports a camera error, tap **Retry camera**.
+
+## Left-side display
+
+Long-press the eyes and open **Display & weather**. Switch the clock, date, charging bolt, weather and weather reactions on or off independently. The clock uses the tablet’s local time. The top left shows only a green bolt while plugged in. The clock, date and weather stay at the bottom left.
+
+On initial weather setup, Milo requests foreground location once. Allow approximate location or select a city manually. Clearing the location stops requests until you select a source again. City search sends the query to [Open-Meteo geocoding](https://open-meteo.com/en/docs/geocoding-api) using GeoNames data. Device mode asks for foreground location and rounds coordinates to two decimals before requesting [Open-Meteo weather](https://open-meteo.com/). Milo saves the selected city or location mode locally. Device coordinates are not saved by Milo. **Clear location** removes the selection.
+
+Weather refreshes every 15 minutes while Milo is open. It uses Celsius and shows a short status when a reading is unavailable. Weather reactions only affect idle eyes. The occasional glance points toward the weather icon. The display dims at night and during sleep.
+
+## Idle dance during playback
+
+In Expo Go, select a local song under **Voice & music → Songs** and press **Play**. Milo sways and shows floating notes when activity settles. The Android build also responds to media playing on the tablet, including Spotify. Android may report videos or podcasts as media playback. The microphone cannot start the dance.
+
+Milo follows new arrivals and significant motion. After about 2.4 seconds without movement, Milo resumes dancing even if the viewer stays seated. A sudden sound well above the recent speaker level triggers a 3.4-second visual search. A single microphone cannot locate the source or reliably separate outside sounds from volume changes in the track. A short cooldown limits repeated searches. Muting the microphone leaves camera tracking and the idle dance available.
+
+The top of Configuration shows **Playback idle**, **Following person**, **Following motion**, **Searching** or **Dancing**. Pausing or stopping playback clears the notes as soon as the player reports the change. Android media status is checked about every 600 ms while playing.
+
+## Spotify and other Android players
+
+Start playback on the tablet, then switch to Milo. In an Android build with the native module, three buttons appear in the bottom-right corner when Android reports active music. They send Previous, Play/Pause and Next to Android’s current media player, like headset buttons. A tap briefly lights up the button. The center icon follows the Android playback state. The controls stay visible after pausing until you leave Milo. The player decides how to handle skips and whether Previous restarts a track. Remote playback on another device may not be detected.
+
+For optional song titles, enable **Device Broadcast Status** in Spotify settings, return to Milo and skip to a new track. Spotify can share the track title with other apps on this device when that setting is enabled. Milo displays the title above the controls while playing. If the setting is unavailable or Spotify sends no title, the buttons still work. See [Spotify’s Android media notifications](https://developer.spotify.com/documentation/android/tutorials/android-media-notifications).
+
+No Spotify sign-in or notification access is needed in Milo. Expo Go lacks the native media controls. Rebuild the Android app after adding the module methods.
 
 ## Tracking
 
-The local WebView uses an HTTPS base URL under the reserved .invalid domain for camera APIs. Its HTML, scripts, WebAssembly and model come from the app. It starts with the front camera. **Switch camera** alternates between the front and rear cameras. Camera frames stay local unless you arm Telegram photo alerts. If the WebView cannot start video, Expo GL reads a 192 × 144 live texture from Expo Camera, aiming for ten tracking updates per second. If the texture is unavailable or frozen, Milo falls back to sampling stills. In the still-image fallback, Expo writes a temporary JPEG in the app cache for each sample. Milo deletes it before passing the frame to the tracker. An interrupted capture may leave a temporary cache file. Backgrounding releases the camera while keeping the WebView mounted. The screen stays awake while Milo is open.
+The local WebView uses an HTTPS base URL under the reserved .invalid domain for camera APIs. Its HTML, scripts, WebAssembly and model come from the app. It starts with the front camera. **Switch camera** alternates between the front and rear cameras. Camera frames stay local unless you enable Telegram media sharing or live viewing. If the WebView cannot start video, Expo GL reads a 320 × 240 live texture from Expo Camera, aiming for ten tracking updates per second. If the texture is unavailable or frozen, Milo falls back to sampling stills. In the still-image fallback, Expo writes a temporary JPEG in the app cache for each sample. Milo deletes it before passing the frame to the tracker. An interrupted capture may leave a temporary cache file. Backgrounding releases the camera while keeping the WebView mounted. The screen stays awake while Milo is open.
 
 A worker runs MediaPipe without blocking the eye animation and drops intermediate input while busy. If worker startup fails, the model runs inline. MediaPipe follows one nose landmark and estimates visible facial movements. Expressions are approximations, especially sadness. Adjust the thresholds in scene/tracking.js. Milo checks for motion alongside face tracking. It groups changed pixels into separate regions and follows one at a time. A large movement or repeated small movements beside a face can draw its gaze. Milo holds that spot for about 650 ms after movement stops, then returns to a visible face or settles forward. It follows movement without identifying individual people or objects. Tune motion thresholds and timing in scene/attention.js. Large changes in illumination and a moving tablet can affect this. A recent Android System WebView with WebAssembly SIMD support is recommended. Motion and touch remain available if the model fails to load.
+
+### Camera quality and diagnostics
+
+In **Configuration → Camera & tracking**, choose **Detail** (320 × 240) or **Light** (192 × 144) for this session. The Android GL camera restarts when changing quality. Stop sharing or monitoring first. For WebView video and the still camera fallback the input can be larger. The choice limits the longest edge passed to the landmark workers. Motion detection stays at 96 × 54.
+
+The feed size is the actual oriented input. Samples per second measures camera updates. Eyes FPS measures the drawing loop. Face and hand milliseconds measure recent model execution inside the worker, excluding image transport. An idle worker shows a dash. Expect lower rates in sleep and standby.
+
+## Hand gestures
+
+Hold a sign in the camera for about a second, then lower your hand before repeating. In **Configuration → Hand gestures**, the live label shows the number of hands or the detected sign. The buttons preview animations without requiring a recognized hand. The live label identifies AI predictions and their model scores or marks a rule-based match. A score is not a measured accuracy rate. The trained classifier uses a 0.65 score cutoff. Hold signs for several frames. A two-handed heart and a finger on the lips take priority over the built-in categories.
+
+- An open palm gives a greeting, a fist gets a curious look and an upright pointing finger makes Milo look up.
+- Extend the thumb, index finger and little finger for the one-handed “I love you” sign and heart eyes.
+- A slow visible clap can trigger a bounce. Keep both hands visible while moving them together and apart. A fast clap can fall between samples.
+- Thumbs up with the other fingers curled gives a happy double bounce.
+- Thumbs down gives a disappointed head shake.
+- Hold two fingers up in a V for a sparkling wink.
+- For heart eyes, make a two-handed heart with index fingertips meeting above the touching thumbs. Keep both wrists in frame.
+
+Hand detection runs locally while awake. A moving hand can start tracking without a face. A finger over the lips still needs a visible face for the shush reaction. The shape rules are approximate, especially when the hands overlap.
+
+To test with a public sample, set `VICTORY_FIXTURE` to the local path of the [MediaPipe victory photo](https://storage.googleapis.com/mediapipe-assets/victory.jpg) before running `npm test`. Set `MILO_TEST_FALLBACK=1` to simulate a failed gesture model load.
+
+## Face greetings (experimental)
+
+In **Configuration → Face greetings**, use the preview buttons to see each animation without saving a face. Wait for **SFace ready**. To enable automatic greetings, show one consenting person in the camera preview, tap **Learn Owner**, **Learn Friend 1** or **Learn Friend 2** and look straight ahead in even lighting. Hold still until Milo saves three samples. Watch for **Owner · 3/3 matched** in the panel. The greeting can play with the panel open, and closing it starts a fresh match check. Use **Update** to replace a profile or **Forget** to erase it. Forgetting all profiles disables automatic face greetings.
+
+If you already have a classic profile, tap **Upgrade Owner** or the corresponding friend button and capture three fresh samples. The older samples lack the detail needed for SFace. Until you upgrade, Milo continues using classic matching for that profile. **Forget** deletes both sets of samples.
+
+Milo uses five MediaPipe landmarks to align a face for [OpenCV SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface). A local ONNX Runtime Web worker checks one face at a time. The panel shows processing time and cosine similarity. Higher scores mean more similar faces. Milo requires a median similarity of at least 0.50 across three reference samples and a lead of at least 0.08 over the next SFace profile. Slower tablets may take several seconds to confirm a match. Moving out of view for more than 1.5 seconds clears pending matches.
+
+Expo SecureStore holds three 128-value face embeddings and three normalized 16 × 16 grayscale patches per upgraded profile. The patches allow classic matching while SFace starts or if it fails. Treat these samples as sensitive. Development mode allows anyone holding the tablet to reach configuration. Use a private test device. In release builds change the default password before enrollment. Lighting, angle and similar faces can cause mismatches. Owner matches receive hearts, friends get a bouncing wink, and unmatched visitors get a curious tilt. A greeting requires several consistent observations. Milo can greet the same person again after eight seconds without a usable face sample.
+
+Greeting profiles stay on the tablet, separate from the Telegram filter. They never grant access or suppress alerts. Any independently enabled Telegram sharing still operates, so turn it off before enrollment for a private session.
+
+## Mood and affection
+
+Open **Configuration → Mood** for live happiness, energy, curiosity and affection scores. Petting and hand hearts build affection. Tickling makes Milo more curious and uses energy. Repeated pokes can lower happiness and soften idle smiles. Only three quick taps in the same spot trigger the angry eyes and sound. Hand signs have an eight-second memory cooldown and touch reactions have a shorter one. Preview buttons and automatic face greetings do not change these scores.
+
+The scores influence idle smiles, movement, droopy lids and blush. At 50 affection, occasional floating hearts appear when Milo is relaxed. Sleep, tracking and explicit reactions take priority. Curiosity settles toward normal within minutes. Happiness and energy settle more slowly. Affection persists until reset. All four scores and one timestamp are stored locally in Expo SecureStore. This mood is shared by everyone using this installation. Tap **Reset mood and affection** twice within four seconds to clear it without changing face profiles or other settings.
+
+## Playing with Milo
+
+- Stroke slowly across the upper half of the screen for a happy lean, blush and floating hearts.
+- Rub quickly back and forth, changing direction twice, to tickle Milo.
+- Tap the same spot three times in about a second for a brief grumpy look.
+
+A single tap still cycles expressions. Drag to guide the gaze or hold still for configuration. Touch reactions wake Milo and are silent.
+
+## Time of day
+
+Milo uses the tablet’s local clock. Morning starts at 06:00 with a stretch and smile. At noon Milo gets playful with occasional hops and alternating winks. At 18:00 the eyes soften and sway. From 22:00 to 06:00 the eyes dim and nod sleepily. The effect only dims the eye canvas. It leaves system brightness and the charging indicator alone.
+
+Under **Configuration → Time of day**, tap a period to preview it for six seconds. Closing configuration restores the automatic schedule. Idle animations yield to touch, facial expressions, battery reactions and sleep.
+
+## Charging reaction
+
+With Milo open in Expo Go, plug in the charger to wake Milo for two happy hops, mint sparkles and lightning reflections. A green lightning bolt stays in the top-left corner while connected, even when Milo sleeps. It disappears on unplug. Opening the app while plugged in stays quiet. Unplugging prompts a brief disappointed look. Below 15% while unplugged, Milo’s idle eyes droop. Reaching full charge brings a single celebration with star-shaped pupils. Milo checks battery level on Android events and once a minute in the foreground. Try all four reactions under **Configuration → Battery previews** without changing the tablet’s battery settings. It needs no sound or extra permissions.
 
 ## Development
 
@@ -20,17 +102,25 @@ Edit scene/eyes.js for drawing and scene/main.js for motion and input. Run `node
 
 Run `npx playwright-core install chromium` once if needed, then `npm test`. CHROME_PATH can point to a local Chromium executable. Tests use simulated camera streams and synthetic pixel data. Check real front-camera direction, permission flow, expression response and performance on a device. Run `npx expo export --platform android` to verify bundling.
 
-The [Face Landmarker model](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) is included locally. The [Hand Landmarker model](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task) loads after face tracking and runs in its own worker. The runtime comes from @mediapipe/tasks-vision.
+The [Face Landmarker model](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) is included locally. The [Gesture Recognizer model](https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task) runs in a dedicated worker. If it fails, the [Hand Landmarker model](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task) provides landmarks for the original gesture rules. The runtime comes from @mediapipe/tasks-vision.
 
 ## Configuration
 
-Milo starts with full-screen eyes. Hold the eyes for 0.75 seconds. The first person to do this sets and confirms the configuration password on this installation, so set it before handing the tablet to anyone else. Use at least eight characters and keep a copy somewhere safe. There is no default password or recovery code. The app stores a salted bcrypt verifier in Expo SecureStore. Expo Go and a standalone APK have separate app storage.
+Milo starts with full-screen eyes. Hold the eyes for 0.75 seconds. During development, a hold opens configuration directly. Release builds still require the password. On a fresh release installation unlock configuration with `test`. Anyone who knows the default can access settings, so use **Change password** before enabling remote camera access. Choose at least eight characters. Existing passwords survive updates and replace the default completely. There is no recovery code. The app stores a salted bcrypt verifier in Expo SecureStore. Expo Go and a standalone APK have separate app storage.
 
-Later holds require the password. Five incorrect attempts start a 30-second wait. Scroll to **Change password** to replace it using the current password. **Close**, Android Back from Configuration, backgrounding, or reloading locks access again. This is a local settings lock. Closing it leaves existing Telegram monitoring and remote access running. A small stop control appears during remote capture or live viewing. Android permission and privacy indicators are independent of Milo.
+In release builds, later holds require the password. Five incorrect attempts start a 30-second wait. Scroll to **Change password** to replace it using the current password. **Close**, Android Back from Configuration, backgrounding, or reloading locks access again. This is a local settings lock. Closing it leaves existing Telegram monitoring and remote access running. A small stop control appears during remote capture or live viewing. Android permission and privacy indicators are independent of Milo.
+
+The three switches at the top remember their settings across restarts.
+
+- **Camera** releases the camera and stops tracking, motion wake, Telegram monitoring, remote commands and live viewing. Turning it back on resumes tracking. Re-enable Telegram monitoring separately.
+- **Mic** stops microphone capture, sound wake, voice commands and outgoing live audio.
+- **Voice** mutes Milo’s reaction sounds independently of the microphone and music.
+
+With both inputs off, tap the screen to wake Milo.
 
 ### Camera
 
-The unlocked panel includes a camera preview on the right. Both cameras start with mirroring off. **Flip L/R** reverses the preview, markers and gaze together for the selected camera until reload. On the live texture path, tap **Rotate** if the sensor orientation is wrong. A mint box marks the face, orange dots mark moving regions and the white crosshair shows the filtered target. Hold means Milo is keeping a recent target through a pause. Camera frames stay local unless you arm Telegram photo alerts.
+The unlocked panel includes a camera preview on the right. Both cameras start with mirroring off. **Flip L/R** reverses the preview, markers and gaze together for the selected camera until reload. On the live texture path, tap **Rotate** if the sensor orientation is wrong. A mint box marks the face, orange dots mark moving regions and the white crosshair shows the filtered target. Hold means Milo is keeping a recent target through a pause. Camera frames stay local unless you enable Telegram media sharing or live viewing.
 
 Automatic blinks start on. Both eyes close for a short blink roughly every 3.5–7 seconds, with a pause after gesture animations. Tap **Wink** to preview a wink, alternating sides on each press. The open panel also pauses idle glances, breathing and pupil size changes so you can isolate gaze movement. **Freeze eyes** stops redrawing the eyes while camera tracking continues. Tap **Resume** to restore tracking animation. **Close** hides the panel and restores full-screen eyes. Hold the eyes for 0.75 seconds to reopen it.
 
@@ -40,7 +130,7 @@ Once the face model is ready, keep your face in view and wave beside it, changin
 
 ### Shh
 
-Wait for **Shh ready**, then hold your index finger upright over the middle of your lips for about a second. Keep your other fingers curled and your whole hand visible. Milo looks inward, softens its eyelids and gives three clear nods. Lower your hand before repeating. Tap **Shh** for a preview. The gesture is visual and uses no microphone. The hand model checks at most about three times per second while a face is visible and pauses during sleep.
+Wait for **Gesture AI** or **Landmark rules**, then hold your index finger upright over the middle of your lips for about a second. Keep your other fingers curled and your whole hand visible. Milo looks inward, softens its eyelids and gives three clear nods. Lower your hand before repeating. Tap **Shh** for a preview. The gesture is visual and uses no microphone. The hand worker checks at most once every 225 ms while a face is visible, shortly after movement or during configuration. Inference pauses during sleep.
 
 ## Sleep and standby
 
@@ -61,7 +151,11 @@ Grant Android microphone access once. Tap **Mic on** to disable it. Milo remembe
 
 Audio samples are processed locally and never saved or sent to a server. See scene/soundWake.js, scripts/keyword.js and THIRD_PARTY_NOTICES.txt.
 
-Milo’s own reaction sounds remain off. Previous clips and playback routines are archived under audio/ for future replacement and are excluded from the app bundle.
+In **Configuration → Milo’s voice**, use **Try giggle** for a sample or expand **Preview reactions** to try each sound. The voice starts on at 65%. Tap the volume button to cycle through 100%, 35% and 65%. **Voice off** mutes reactions independently of microphone input, music and sound wake. Preferences are saved on the device.
+
+Tickle by quickly rubbing left and right. Keep rubbing to alternate between two giggles. Slow forehead strokes prompt a soft hum, three quick pokes trigger the angry face and a low double hum, and taps, gestures, face greetings, expression changes, power events, sleep and waking have their own responses. For a longer hum, keep stroking. Lifting your finger or holding still lets the current sound finish without starting another. Other gestures play once. A facial expression that changes mid-sound waits for the previous clip to finish, and only the latest expression plays. Blinks get a soft, short hum. Dancing, searching and other continuous animations get a cue when they start. Active interactions take priority over idle sounds.
+
+All 20 reactions use Milo’s original head-pat hum, with pitch, rhythm and duration variations. The Pet clip stays unchanged. The APK uses a single Android SoundPool channel. Expo Go plays the same local MP3 clips in the WebView. Music reduces reaction volume. To avoid reacting to its own voice, Milo briefly ignores sound wake and keyword recognition while a reaction plays. Manual listening stops the clip. Older recordings in audio/ are excluded from the app bundle.
 
 ### Local assistant
 
@@ -70,7 +164,7 @@ Say **My-lo**, wait for **Listening…**, then speak one short command. Tap **My
 - Try **wink**, **look left**, **look right**, **smile**, **thank you** or **good night**. Sound and movement can wake the eyes again.
 - Tap **Songs** to select one or more audio files using Android’s picker. Expo copies selections to its cache. The queue lasts until reload. Playback pauses when the app leaves the foreground.
 - Try **play some music**, **pause**, **continue**, **next song**, **previous song**, **volume up** or **volume down**. Stop pauses playback. Volume affects Milo’s player only. Experimental Hindi phrases include **gaana chalao**, **agla gaana** and **bas karo**. See scripts/commands.json for all phrases.
-- During playback the eyes stay awake, hand processing pauses, and listening lowers music volume. Speaker audio can still trigger false detections. Use headphones for comparison. Spotify and free-form song search are outside this version.
+- During playback the eyes stay awake and listening lowers the local player volume. Speaker audio can still trigger false detections. Use headphones for comparison. Voice commands control the local queue only. Spotify controls use the on-screen buttons.
 
 For optional speech regression tests use mono 16 kHz signed 16-bit WAV files. Set NEXT_FIXTURE to a “next song” clip and WAKE_FIXTURE to a wake clip. Set EXPECT_NEXT=1 for a wake clip with a pause and “next song”, or MEELO=1 to test the alternate pronunciation.
 
@@ -83,7 +177,7 @@ Milo saves the token and chat in Expo SecureStore. **Disconnect** removes them l
 
 Arming enables foreground motion photos after a short warm-up. The default interval for continued motion is 30 seconds. Motion can wake the eyes and trigger alerts. Camera motion can also trigger alerts. Android prefers a larger still when available and falls back to the motion frame. Temporary cache images are removed after sending where possible. Failed uploads are not queued. Use **Stop all monitoring** in Configuration to disarm. Backgrounding, changing cameras or reloading disarms alerts.
 
-**Arm photo + video** uses the Android live camera in video mode. Motion triggers a small preview JPEG and a separate silent MP4 (480p requested, 5 to 30 seconds in five-second steps, with a maximum of 24 MB). The clip begins after detection with no pre-roll. The camera may pause briefly while switching modes. In-flight uploads suppress new alerts. Disarming cancels pending work but cannot retract media already delivered. Temporary video files are deleted after the attempt. If live video is unavailable, choose photo-only mode.
+**Arm photo + video** uses the Android live camera in video mode. Motion triggers a small preview JPEG and a separate silent MP4 (480p requested, 5 to 30 seconds in five-second steps, with a maximum of 24 MB). The clip begins after detection with no pre-roll. Android uses one native camera for both tracking and recording. When the fast preview is unavailable, tracking and the live preview pause for the duration of each recording and resume afterward. In-flight uploads suppress new alerts. Disarming cancels pending work but cannot retract media already delivered. Temporary video files are deleted after the attempt. If live video is unavailable, choose photo-only mode.
 
 ### Telegram controls
 
@@ -120,7 +214,11 @@ The [EfficientDet Lite0 model](https://developers.google.com/edge/mediapipe/solu
 
 ### Private Wi-Fi live viewer
 
-Run `npm start` on the Expo computer. It starts the viewer on TCP port 8791 alongside Expo. If Expo was already running separately, use `npm run live` in another terminal. Keep both devices and the computer on the same trusted private IPv4 Wi-Fi. This local setup uses HTTP and WebSocket signaling and requires direct connectivity between devices. Do not expose the port publicly or use untrusted networks. Guest Wi-Fi isolation, a VPN or firewall can block the connection.
+**Standalone Android APK** runs the viewer directly on the tablet. Keep Milo in the foreground. No computer is needed. The port changes with each new link.
+
+**Expo Go** uses a computer. Run `npm start` on the Expo computer. It starts the viewer on TCP port 8791 alongside Expo. If Expo was already running separately, use `npm run live` in another terminal.
+
+For both versions, keep all participating devices on the same trusted private IPv4 Wi-Fi. This local setup uses HTTP and WebSocket signaling and requires direct connectivity between devices. Do not expose the port publicly or use untrusted networks. Guest Wi-Fi isolation, a VPN or firewall can block the connection.
 
 1. In Milo's Telegram panel enable commands and tap **Allow live camera and microphone**. Enable the existing mic if sound is wanted. Use only with everyone’s consent.
 2. Send `/live` in the paired private chat. Open the link in Chrome or Safari and tap **Start viewing** within two minutes. Anyone with the link on the LAN can claim the single viewer slot. Keep it private.
@@ -128,3 +226,18 @@ Run `npm start` on the Expo computer. It starts the viewer on TCP port 8791 alon
 4. Tap **End view** or send `/stoplive`. Each session ends after ten minutes at most. Closing the viewer invalidates the link. Request another with `/live`. Disable live access on the tablet to prevent new requests. **Stop all** or leaving Milo also revokes remote access.
 
 The viewer server forwards WebRTC connection descriptions and does not store or relay the audio/video. There is no public endpoint, cloud relay or mobile-data support in this build.
+
+### Signed Android APK on macOS
+
+Use a fresh checkout with Node 24, JDK 17, Android SDK Build Tools 37.0.0, JAVA_HOME and ANDROID_HOME set. Keep the original signing key for updates. Back up both `~/.android/milo-release/milo.p12` and its macOS Keychain password (service `com.milo.peteyes.release`, account `milo-release`) securely outside Git. Restore both before building on another Mac.
+
+Before distributing an update, increment the Android version code in app.json. Run the following from the project root.
+
+```sh
+npm ci
+npx expo prebuild --platform android --no-install
+(cd android && NODE_ENV=production ./gradlew :milo-viewer:testDebugUnitTest :app:assembleRelease)
+node scripts/sign-android.cjs
+```
+
+Install the verified APK from `releases/`. Expo Go and the standalone app have separate storage. Close Expo Go before setup to avoid two clients polling the same Telegram bot. Grant permissions, hold the eyes to unlock configuration and pair Telegram again.

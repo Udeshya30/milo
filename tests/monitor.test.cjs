@@ -77,7 +77,7 @@ test('monitor follows continued motion and stops when disarmed',()=>{
 
 test('paired session controls real monitor functions with simulated tablet and network',async()=>{
   const account={token:'fake',chat:{id:15}};
-  const bridge={},active={current:true},camera={current:{}},web={current:{injectJavaScript(){}}};
+  const bridge={},active={current:true},camera={current:{recordAsync(){}}},web={current:{injectJavaScript(){}}};
   const photos=[],clips=[],modes=[];
   let now=Date.now();
   class Clock extends Date{
@@ -96,7 +96,7 @@ test('paired session controls real monitor functions with simulated tablet and n
     .replace('[account,setAccount]=useState(null)','[account,setAccount]=useState({token:"fake",chat:{id:15}})');
   const setup=new Function(...Object.keys(mocks),'const key="test";function '+controller+
     'return {enableRemote,session,config,oneshot}};return TelegramAlerts')(...Object.values(mocks));
-  const app=setup({bridge,active,camera,web,setVideoMode:v=>modes.push(v)});
+  const app=setup({bridge,active,camera,cameraAvailable:true,web,setVideoMode:v=>modes.push(v)});
   const {command,tick,receive,disarm}=bridge.current;
   assert.match(command('/photo'),/off/);
   app.enableRemote();
@@ -128,6 +128,21 @@ test('paired session controls real monitor functions with simulated tablet and n
   receive('alerts:snapshot:/9j/');
   await new Promise(setImmediate);
   assert.deepEqual(photos,[15,15]);
+  // A cold /video must wait for the replacement CameraView, and /off
+  // during startup must prevent a late camera from starting capture.
+  camera.current=null;
+  const before=clips.length;
+  command('/video 5');
+  command('/off');
+  camera.current={recordAsync(){}};
+  await new Promise(resolve=>setTimeout(resolve,130));
+  assert.equal(clips.length,before);
+  camera.current={takePictureAsync(){}};
+  command('/video 15');
+  assert.equal(clips.length,before);
+  camera.current={recordAsync(){}};
+  await new Promise(resolve=>setTimeout(resolve,130));
+  assert.equal(clips.at(-1).seconds,15);
   command('/on 30m');
   command('/video 10');
   await new Promise(setImmediate);
