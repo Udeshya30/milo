@@ -3,6 +3,7 @@ import {AppState, BackHandler, Linking, Pressable, Text, PermissionsAndroid, Sta
 import {moodStore} from './moodStore';
 import {greetingStore} from './greetingStore';
 import {weatherService} from './weather';
+import {watchMovement} from './deviceMovement';
 import {watchCharging} from './charging';
 import {registerRootComponent,requireOptionalNativeModule} from 'expo';
 import {Asset} from 'expo-asset';
@@ -82,9 +83,10 @@ function Milo(){
   const active=useRef(AppState.currentState!=='background');
   const player=useRef(null);
   const mic=useRef(null),live=useRef(false);
-  if(!mic.current) mic.current=microphone(web,active,cameraInterval,live);
+  if(!mic.current) mic.current=microphone(web,active,cameraInterval,live,unlocked);
   const ready=useRef(false);
   const lowBattery=useRef(false);
+  const movement=useRef(null);
   function syncBattery(){
     if(ready.current && active.current) web.current?.injectJavaScript('window.lowBattery='+lowBattery.current+';true;');
   }
@@ -95,12 +97,22 @@ function Milo(){
     if(!ready.current || !web.current) return;
     const run=cameraOn.current && active.current && allowed.current;
     if(!run) setNative(null);
+    else if(identity.current?.requested) requestIdentity();
     web.current.injectJavaScript('window.cameraStatus('+cameraOn.current+','+run+');true;');
   }
   const [access,setAccess]=useState('checking');
   const busy=useRef(false);
   const asked=useRef(false);
   const loaded=useRef(null);
+  const identity=useRef(null);
+  function requestIdentity(){
+    const job=identity.current;
+    if(!job || job.started) return;
+    job.requested=true;
+    if(!job.ready || !cameraOn.current || !active.current || !allowed.current) return;
+    job.started=true;
+    loadIdentity(job);
+  }
 
   function setCamera(on){
     if(!active.current || !unlocked.current || cameraOn.current===on) return;
@@ -154,6 +166,13 @@ function Milo(){
 
   useEffect(()=>{
     player.current=music(web,active);
+    const sensors=requireOptionalNativeModule('ExponentAccelerometer') && require('expo-sensors');
+    const monitor=movement.current=watchMovement(sensors?.Accelerometer,event=>{
+      if(!active.current || !ready.current) return;
+      if(__DEV__) console.info('[Milo] device motion',event.kind);
+      web.current?.injectJavaScript('window.tabletMoved?.('+JSON.stringify(event)+');true;');
+    });
+    if(ready.current) monitor(active.current);
     Orientation.lockAsync(Orientation.OrientationLock.LANDSCAPE).catch(console.warn);
     weather.current=weatherService(state=>{
       if(__DEV__) console.info('[Milo] weather '+(!state.prefs.weather?'disabled':state.weatherState||'setup'));
@@ -170,6 +189,7 @@ function Milo(){
     if(__DEV__) console.info('[Milo] charging reactions '+(power?'ready':'unavailable'));
     const change=AppState.addEventListener('change',state=>{
       active.current=state==='active';
+      monitor(active.current && ready.current);
       weather.current.active(active.current);
       if(active.current){syncBattery();power?.refresh();checkCamera(false)}
       else{lockConfiguration();alerts.current?.disarm();player.current.pause();mic.current.background();syncCamera()}
@@ -183,7 +203,7 @@ function Milo(){
     });
     const focus=AppState.addEventListener('focus',hide);
     hide();
-    return ()=>{weather.current.dispose();clearInterval(levelTimer);power?.remove();player.current.dispose();change.remove();focus.remove();back.remove();mic.current.background()};
+    return ()=>{monitor(false);weather.current.dispose();clearInterval(levelTimer);power?.remove();player.current.dispose();change.remove();focus.remove();back.remove();mic.current.background()};
   },[]);
 
 
@@ -203,7 +223,8 @@ function Milo(){
     }catch(error){console.warn(error)}
     finally{if(web.current===view) view.injectJavaScript('window.'+finish+'();true;')}
   }
-  async function loadIdentity(view,send){
+  async function loadIdentity(job){
+    const {view,send}=job;
     const assets=[require('./generated/ort.milodata'),require('./generated/ortLoader.milodata'),
       require('./generated/ortWasm.milodata'),require('./generated/sface.milodata')];
     try{
@@ -211,7 +232,7 @@ function Milo(){
         const asset=await Asset.fromModule(assets[i]).downloadAsync();
         const bytes=await new File(asset.localUri).base64();
         for(let j=0;j<bytes.length;j+=131072){
-          if(view!==web.current || loaded.current!==view) return;
+          if(view!==web.current || identity.current!==job) return;
           send(`window.identityChunks[${i}].push('${bytes.slice(j,j+131072)}')`);
           await new Promise(resolve=>setTimeout(resolve,24));
         }
@@ -225,7 +246,9 @@ function Milo(){
     const view=web.current;
     if(!view || loaded.current===view || !allowed.current) return;
     loaded.current=view;
-    const send=code=>{if(web.current===view) view.injectJavaScript(code+';true;')};
+    const job=identity.current;
+    const send=code=>{if(web.current===view && identity.current===job) view.injectJavaScript(code+';true;')};
+    job.view=view;job.send=send;
     try{
       send("modelLine.textContent='Loading face model'");
       const assets = [
@@ -256,7 +279,10 @@ function Milo(){
           await new Promise(resolve=>setTimeout(resolve,16));
         }
       }finally{send('window.finishPeople()')}
-      await loadIdentity(view,send);
+      if(identity.current===job){
+        job.ready=true;
+        if(job.requested) requestIdentity();
+      }
     } catch(error){
       send("modelLine.textContent='Model unavailable'");
       console.warn(error);
@@ -276,6 +302,7 @@ function Milo(){
         mic.current.reset();
         cameraInterval.current=100;
         ready.current=true;
+        movement.current?.(active.current);
         const page=web.current;
         effects?.prepareReactions?.().then(()=>{
           if(page===web.current) page?.injectJavaScript('window.nativeReactions=true;true;');
@@ -285,6 +312,7 @@ function Milo(){
         greetings.current(sendGreetings);
         syncBattery();
         loaded.current=null;
+        identity.current={requested:false,started:false,ready:false};
         syncCamera();
         if(!busy.current && active.current) mic.current.foreground();
       }}
@@ -296,6 +324,7 @@ function Milo(){
           }
           return;
         }
+        if(data==='model:identity') return requestIdentity();
         if(data==='model:handFallback') return sendHands(web.current,true);
         if(data.startsWith('live:')) return alerts.current?.liveSignal(data.slice(5));
         if(data==='config:lock') return lockConfiguration();

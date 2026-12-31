@@ -140,7 +140,8 @@ test('mic autostarts, pauses, resumes and respects explicit off after reload',as
   const active={current:true};
   const interval={current:100},sent=[];
   const web={current:{injectJavaScript:code=>sent.push(code)}};
-  let control=mic(web,active,interval);
+  const meter={current:true};
+  let control=mic(web,active,interval,null,meter);
   control.reset();
   await control.foreground();
   assert.equal(captures,1);
@@ -154,6 +155,11 @@ test('mic autostarts, pauses, resumes and respects explicit off after reload',as
   const sample=()=>buffer({data:input.buffer,sampleRate:16000});
   sample();
   assert.ok(sent.some(line=>line.startsWith('window.inputLevel(-90)')));
+  assert.ok(sent.at(-1).startsWith('window.micAudio('));
+  meter.current=false;
+  sent.length=0;
+  sample();
+  assert.ok(!sent.some(line=>line.startsWith('window.inputLevel(')));
   assert.ok(sent.at(-1).startsWith('window.micAudio('));
   for(const period of [225,500]){
     interval.current=period;
@@ -188,6 +194,7 @@ test('camera, model, gaze and touch',async t=>{
   await page.addInitScript(()=>{window.messages=[];window.ReactNativeWebView={postMessage:m=>messages.push(m)}});
   await page.route('https://milo.invalid/',route=>route.fulfill({contentType:'text/html',body:html}));
   await page.goto('https://milo.invalid/');
+  assert.ok(await page.evaluate(()=>!identityRequested && !messages.includes('model:identity')));
   // A relaxed evening eye should rise at the center, even at maximum droop.
   assert.ok(await page.evaluate(()=>{
     const sample=document.createElement('canvas');
@@ -316,6 +323,68 @@ test('camera, model, gaze and touch',async t=>{
   await page.mouse.up();
   assert.equal(await page.isVisible('aside'),false);
   await page.evaluate(()=>setConfiguration(true));
+  await page.locator('#recognitionLine').scrollIntoViewIfNeeded();
+  await page.waitForFunction(()=>messages.includes('model:identity'),null,{timeout:2000});
+  await page.evaluate(()=>{needIdentity();panel.scrollTop=0});
+  assert.equal(await page.evaluate(()=>messages.filter(m=>m==='model:identity').length),1);
+  await page.click('#lifeControls summary');
+  assert.equal(await page.locator('#lifePreviews button').count(),12);
+  assert.equal(await page.locator('#movementPreviews button').count(),7);
+  assert.ok(await page.evaluate(()=>{
+    rest.asleep=rest.standby=true;
+    tabletMoved({kind:'Pickup',side:0});
+    const pickup=reactionPose(reaction.start+490);
+    if(rest.asleep || rest.standby || pickup.joy<.9 || pickup.lift<.18) return false;
+    tabletMoved({kind:'Fright',side:1});
+    const fear=reactionPose(reaction.start+550);
+    if(!fear.sweat || fear.startled<.95 || fear.lookX>=0) return false;
+    tabletMoved({kind:'Dizzy'});
+    const dizzy=reactionPose(reaction.start+770);
+    reaction=null;
+    return dizzy.spiral===1;
+  }));
+  await page.click('#lifePreviews button:text-is("Dizzy")');
+  await page.evaluate(()=>tabletMoved({kind:'Fright',side:-1}));
+  assert.ok(await page.evaluate(()=>reactionPose(reaction.start-4) && reactionPose(reaction.start+750).spiral===1));
+  if(process.env.PREVIEW_SHOT){
+    await page.waitForTimeout(510);
+    await page.screenshot({path:process.env.PREVIEW_SHOT});
+  }
+  await page.click('#stopPreview');
+  assert.equal(await page.evaluate(()=>reaction),null);
+  assert.equal(await page.locator('#lifeControls button').count(),71);
+  assert.deepEqual(await page.evaluate(()=>{
+    const failures=[];
+    const before=JSON.stringify([feelings,playing,forecastReading,rest.asleep]);
+    for(const button of previewPanel.querySelectorAll('button')){
+      button.click();
+      const start=reaction.start;
+      const sample=reactionPose(start+360);
+      if(!sample || !Number.isFinite(sample.close) || button.getAttribute('aria-pressed')!=='true' ||
+         previewPanel.querySelectorAll('[aria-pressed=true]').length!==1) failures.push(button.textContent);
+      if(sample) paintEyes(c,canvas.width,canvas.height,0,0,sample.previewMood||previewNeutral,0,start+360,sample);
+      if(reactionPose(start+7000) || reaction) failures.push('timeout '+button.textContent);
+    }
+    syncPreviewButton();
+    if(before!==JSON.stringify([feelings,playing,forecastReading,rest.asleep])) failures.push('side effects');
+    winkSide=-1;
+    return failures;
+  }),[]);
+  const sheet=await page.evaluate(()=>{
+    const image=document.createElement('canvas');
+    image.width=960;image.height=720;
+    const ctx=image.getContext('2d');
+    const times=[1180,1100,2110,810,940,880,450,680,720,205,640,675];
+    Object.keys(lifeClips).forEach((kind,i)=>{
+      ctx.save();ctx.translate(i%3*320,Math.floor(i/3)*180);
+      paintEyes(ctx,320,180,0,0,{happy:0,sad:0,surprise:0},0,0,lifePose(kind,times[i]));
+      ctx.restore();
+    });
+    stopCue();
+    return image.toDataURL();
+  });
+  if(process.env.LIFE_SHEET) fs.writeFileSync(process.env.LIFE_SHEET,Buffer.from(sheet.split(',')[1],'base64'));
+  await page.click('#lifeControls summary');
   // Android should never let getUserMedia take the recorder's camera.
   assert.ok(await page.evaluate(async()=>{
     await startCamera();
@@ -465,6 +534,7 @@ test('camera, model, gaze and touch',async t=>{
   assert.equal(await page.evaluate(()=>blinks),false);
   await page.click('text=Blinks off');
   assert.equal(await page.evaluate(()=>blinks),true);
+  await page.click('#lifeControls summary');
   for(const side of [-1,1]){
     await page.click('#wink');
     assert.deepEqual(await page.evaluate(()=>{

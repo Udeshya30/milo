@@ -170,7 +170,7 @@ function batteryReaction(kind){
   blinkAt=now+3500;
 }
 function reactTo(kind,now){
-  if(reaction?.battery || reaction?.previewPeriod || reaction?.greetingPreview ||
+  if(reaction?.battery || reaction?.preview || reaction?.movement ||
      (['Owner','Visitor','Friend','Hand heart'].includes(reaction?.kind) &&
        !['Thumbs up','Thumbs down','Peace','Hand heart','Shh','I love you','Point up','Fist','Clap','Open palm'].includes(kind))) return;
   if(frozen || touching || now<manualUntil) return;
@@ -180,7 +180,18 @@ function reactTo(kind,now){
 }
 function reactionPose(now){
   if(!reaction) return;
-  const t=now-reaction.start;
+  // A pointer event may be newer than the timestamp of this animation frame.
+  const t=Math.max(0,now-reaction.start);
+  if(reaction.movement){
+    const pose=movementPose(reaction.movement,t);
+    if(!pose) reaction=null;
+    return pose;
+  }
+  if(reaction.previewPose){
+    const pose=reaction.previewPose(t);
+    if(!pose) reaction=null;
+    return pose;
+  }
   const pulse=(start,length)=>Math.sin(Math.PI*Math.max(0,Math.min(1,(t-start)/length)))**2;
   if(reaction.previewPeriod && t<6000) return daytimePose(reaction.previewPeriod,t,0);
   if((['Owner','Hand heart','I love you'].includes(reaction.kind)) && t<5400){

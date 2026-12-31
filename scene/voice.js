@@ -117,7 +117,11 @@ window.soundActivity=standout=>{
 };
 window.micAudio=(encoded,rate)=>{
   if(!micOn || document.hidden || (!broadcast && (!keywordReady || rest.asleep))) return;
-  let pcm=new Int16Array(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)).buffer);
+  if(!broadcast && performance.now()<echoUntil) return;
+  const bytes=atob(encoded);
+  const buffer=new Uint8Array(bytes.length);
+  for(let i=0;i<bytes.length;i++) buffer[i]=bytes.charCodeAt(i);
+  let pcm=new Int16Array(buffer.buffer);
   if(broadcast) liveAudio(pcm,rate);
   if(!keywordReady || rest.asleep || performance.now()<echoUntil) return;
   if(rate!==16000){
@@ -191,7 +195,7 @@ function runCommand(action,phrase){
     return;
   }
   if(!action){callAt=-Infinity;callMilo();heardLine.textContent='No match · try again';return}
-  if(action==='wink') document.getElementById('wink').click();
+  if(action==='wink') wink();
   if(action==='smile') reactTo('Hello',now);
   if(['play','pause','next','previous','louder','softer'].includes(action)) report('music:'+action);
   const direction=['next','right'].includes(action)?.82:['previous','left'].includes(action)?-.82:0;

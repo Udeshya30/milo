@@ -4,7 +4,7 @@
 
 ## Try it on Android
 
-Use Node 24 and Expo Go compatible with SDK 58. Run `npm ci` on a fresh checkout, then `npm start`. Keep the computer and Android device on the same Wi-Fi and scan the terminal QR in Expo Go. Allow camera access. Keep Metro running while testing. On first launch the device loads about 48 MB of tracking and recognition assets from Metro.
+Use Node 24 and Expo Go compatible with SDK 58. Run `npm ci` on a fresh checkout, then `npm start`. Keep the computer and Android device on the same Wi-Fi and scan the terminal QR in Expo Go. Allow camera access. Keep Metro running while testing. Tracking assets load from Metro in Expo Go. Milo defers about 21 MB of SFace and ONNX files until the face enrollment section comes into view or a saved SFace profile needs them. The APK bundles these files locally.
 
 Tap to cycle through happy, sad, surprised and neutral. Drag to guide the eyes. Tracking resumes about two seconds after release. Without permission Milo still responds to touch. Open Configuration and tap **Allow camera** to retry permission. If Android blocks further prompts, tap **Open settings** and enable Camera under Permissions for Expo Go. Return to Milo to recheck. If the preview reports a camera error, tap **Retry camera**.
 
@@ -46,7 +46,7 @@ The feed size is the actual oriented input. Samples per second measures camera u
 
 ## Hand gestures
 
-Hold a sign in the camera for about a second, then lower your hand before repeating. In **Configuration → Hand gestures**, the live label shows the number of hands or the detected sign. The buttons preview animations without requiring a recognized hand. The live label identifies AI predictions and their model scores or marks a rule-based match. A score is not a measured accuracy rate. The trained classifier uses a 0.65 score cutoff. Hold signs for several frames. A two-handed heart and a finger on the lips take priority over the built-in categories.
+Hold a sign in the camera for about a second, then lower your hand before repeating. In **Configuration → Hand gestures**, the live label shows the number of hands or the detected sign. Use **Animation previews → Hand gestures** to try each sign without a recognized hand. The live label identifies AI predictions and their model scores or marks a rule-based match. A score is not a measured accuracy rate. The trained classifier uses a 0.65 score cutoff. Hold signs for several frames. A two-handed heart and a finger on the lips take priority over the built-in categories.
 
 - An open palm gives a greeting, a fist gets a curious look and an upright pointing finger makes Milo look up.
 - Extend the thumb, index finger and little finger for the one-handed “I love you” sign and heart eyes.
@@ -62,7 +62,7 @@ To test with a public sample, set `VICTORY_FIXTURE` to the local path of the [Me
 
 ## Face greetings (experimental)
 
-In **Configuration → Face greetings**, use the preview buttons to see each animation without saving a face. Wait for **SFace ready**. To enable automatic greetings, show one consenting person in the camera preview, tap **Learn Owner**, **Learn Friend 1** or **Learn Friend 2** and look straight ahead in even lighting. Hold still until Milo saves three samples. Watch for **Owner · 3/3 matched** in the panel. The greeting can play with the panel open, and closing it starts a fresh match check. Use **Update** to replace a profile or **Forget** to erase it. Forgetting all profiles disables automatic face greetings.
+Use **Animation previews → Face greetings** to see each animation without saving a face. For enrollment, open **Configuration → Face greetings** and wait for **SFace ready**. To enable automatic greetings, show one consenting person in the camera preview, tap **Learn Owner**, **Learn Friend 1** or **Learn Friend 2** and look straight ahead in even lighting. Hold still until Milo saves three samples. Watch for **Owner · 3/3 matched** in the panel. The greeting can play with the panel open, and closing it starts a fresh match check. Use **Update** to replace a profile or **Forget** to erase it. Forgetting all profiles disables automatic face greetings.
 
 If you already have a classic profile, tap **Upgrade Owner** or the corresponding friend button and capture three fresh samples. The older samples lack the detail needed for SFace. Until you upgrade, Milo continues using classic matching for that profile. **Forget** deletes both sets of samples.
 
@@ -84,17 +84,37 @@ The scores influence idle smiles, movement, droopy lids and blush. At 50 affecti
 - Rub quickly back and forth, changing direction twice, to tickle Milo.
 - Tap the same spot three times in about a second for a brief grumpy look.
 
-A single tap still cycles expressions. Drag to guide the gaze or hold still for configuration. Touch reactions wake Milo and are silent.
+A single tap still cycles expressions. Drag to guide the gaze or hold still for configuration. Touch reactions wake Milo and use the Voice switch for sounds.
+
+## Animation previews
+
+Hold the eyes and open **Animation previews** near the top of Configuration. Tap a button to play or replay an animation. The selected button lights up. Tap another to switch immediately or **Stop preview** to end it early. The **Voice** switch controls reaction sounds. The previews work with the camera and microphone off. They do not change mood scores, start music, or change the weather settings.
+
+The eleven groups cover device motion, expressions, touch, sleep and gaze (including dancing), personality, affection, hand gestures, face greetings, battery, time of day and weather.
+
+### Device motion
+
+With Milo open, let the tablet rest briefly before lifting it. A gentle pickup brings a happy bounce and blush. A quick lift gets wide eyes, a wobble, a sweat drop and a double blink. Moving the device sideways or forward and back makes the eyes lean with inertia. Repeated rapid changes of direction or circles can trigger dizzy spirals. Use the preview buttons to test these effects without moving the tablet.
+
+**Configuration → Device motion** reports the last recognized movement. Open **Animation previews → Device motion** to test the seven reactions. The accelerometer runs locally while Milo is in the foreground, even with the camera and microphone off. Pickup strength is estimated from acceleration and duration. Very slow lifts may be missed, and direction is less certain when starting flat. The sensor stops when Milo leaves the foreground.
+
+### Automatic personality behaviors
+
+- **Bored** rolls the eyes when a face stays nearby during quiet time. **Lonely** looks around when nobody is visible. **Yawn** precedes sleep. **Dream** adds drifting bubbles and sleepy eye movements before standby. **Stretch** follows a longer nap when Milo wakes without a higher-priority interaction.
+- **Shy** responds to a face turned toward the camera for about five seconds. This estimates head direction, not eye contact. **Peekaboo** responds to a face disappearing for roughly one to three seconds and returning. **Excited** greets a return after a longer gap. These use presence, not identity. Personalized greetings take priority.
+- **Startled** responds to sudden large movement after stillness. **Confused** follows motion on alternating sides without a visible face. **Sneeze** happens occasionally while awake. For **Dizzy**, drag in a wide loop covering more than three screen heights in under 2.5 seconds, then release. Petting and tickling take priority.
+
+The reactions leave the 15-second sleep and 45-second standby timers unchanged. Music playback, deliberate gestures, and touch take priority over spontaneous reactions.
 
 ## Time of day
 
 Milo uses the tablet’s local clock. Morning starts at 06:00 with a stretch and smile. At noon Milo gets playful with occasional hops and alternating winks. At 18:00 the eyes soften and sway. From 22:00 to 06:00 the eyes dim and nod sleepily. The effect only dims the eye canvas. It leaves system brightness and the charging indicator alone.
 
-Under **Configuration → Time of day**, tap a period to preview it for six seconds. Closing configuration restores the automatic schedule. Idle animations yield to touch, facial expressions, battery reactions and sleep.
+Under **Animation previews → Time of day**, tap a period to preview it for six seconds. Closing configuration restores the automatic schedule. Idle animations yield to touch, facial expressions, battery reactions and sleep.
 
 ## Charging reaction
 
-With Milo open in Expo Go, plug in the charger to wake Milo for two happy hops, mint sparkles and lightning reflections. A green lightning bolt stays in the top-left corner while connected, even when Milo sleeps. It disappears on unplug. Opening the app while plugged in stays quiet. Unplugging prompts a brief disappointed look. Below 15% while unplugged, Milo’s idle eyes droop. Reaching full charge brings a single celebration with star-shaped pupils. Milo checks battery level on Android events and once a minute in the foreground. Try all four reactions under **Configuration → Battery previews** without changing the tablet’s battery settings. It needs no sound or extra permissions.
+With Milo open in Expo Go, plug in the charger to wake Milo for two happy hops, mint sparkles and lightning reflections. A green lightning bolt stays in the top-left corner while connected, even when Milo sleeps. It disappears on unplug. Opening the app while plugged in stays quiet. Unplugging prompts a brief disappointed look. Below 15% while unplugged, Milo’s idle eyes droop. Reaching full charge brings a single celebration with star-shaped pupils. Milo checks battery level on Android events and once a minute in the foreground. Try all four reactions under **Animation previews → Battery** without changing the tablet’s battery settings. It needs no sound or extra permissions.
 
 ## Development
 

@@ -6,7 +6,7 @@ import {File,Paths} from 'expo-file-system';
 import {fromByteArray} from 'base64-js';
 
 // Only the off preference persists. No samples or transcripts are written.
-export function microphone(web,active,cameraInterval,live){
+export function microphone(web,active,cameraInterval,live,meterVisible){
   const muted=new File(Paths.document,'milo-mic-off');
   let enabled=!muted.exists;
   let stream,subscription,loading=false,loaded=false,token=0,checking=false,asked=false;
@@ -63,6 +63,7 @@ export function microphone(web,active,cameraInterval,live){
       let standout=false;
       const detect=createSoundDetector((rms,abovePlayback)=>{
         standout=abovePlayback;
+        if(meterVisible && !meterVisible.current) return;
         const now=Date.now();
         if(now-lastMeter<(cameraInterval.current>100?500:95)) return;
         lastMeter=now;

@@ -1,5 +1,6 @@
 // Only ongoing petting and tickling repeat. All other reactions play once.
 const cueMap={
+  Pickup:'delight',Fright:'surprise',Dizzy:'surprise',
   Pet:'purr',Poke:'grumpy',Tickle:'giggle',Hello:'hello',Wink:'wink',Shh:'hush',Sigh:'sigh',
   'Thumbs up':'happy','Thumbs down':'sad','Open palm':'hello','Hand heart':'love',
   'I love you':'love',Clap:'delight',Fist:'curious',Peace:'happy','Point up':'surprise',
@@ -135,7 +136,7 @@ function voiceFrame(now){
   const repeat=repeatable && touching && down && now-reaction.last<300 &&
     now>=nextTouchCue && now>=echoUntil && (window.nativeReactions || !cueAudio || cueAudio.ended);
   if(reaction && (reaction!==previousReaction || repeat)){
-    let name=cueMap[reaction.kind];
+    let name=reaction.previewCue || cueMap[reaction.kind];
     if(reaction.kind==='Tickle'){
       name=otherLaugh?'laugh':'giggle';
       otherLaugh=!otherLaugh;

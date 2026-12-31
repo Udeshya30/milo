@@ -279,6 +279,7 @@ window.startCamera=async (direction=facing)=>{
   small.width=96; small.height=54;
   const ctx=small.getContext('2d',{willReadFrequently:true});
   const monitor=watchScene();
+  const observeLife=createLifeObserver();
   let choose=createAttention();
   let gesture=createGestures(),handUntil=0;
   let stabilize=createGazeFilter();
@@ -405,6 +406,9 @@ window.startCamera=async (direction=facing)=>{
       const hand=scanHands && handDetector?.detectForVideo(frame,now);
       const kind=gesture(now,person,regions,face,hand,showHandSign);
       if(kind && reactTo(kind,now)) rememberInteraction(kind);
+      const behavior=observeLife(now,landmarks,regions);
+      if(landmarks) life.seen=now;
+      if(behavior) beginLife(behavior,now);
       if(previousTime){
         const hz=1000/Math.max(1,now-previousTime);
         rate=rate?rate*.8+hz*.2:hz;

@@ -9,6 +9,10 @@ function lidCycle(elapsed,closing,hold,opening){
 
 function paintEyes(c,w,h,x,y,{happy,sad,surprise},blink,time,pose){
   if(pose) happy=Math.max(happy,pose.smile*.78);
+  if(pose?.lookWeight){
+    x+=(pose.lookX-x)*pose.lookWeight;
+    y+=((pose.lookY||0)-y)*pose.lookWeight;
+  }
   if(pose?.up) y+=(-1-y)*pose.up;
   if(pose?.weatherLook){
     x+=(-.83-x)*pose.weatherLook;
@@ -57,7 +61,7 @@ function paintEyes(c,w,h,x,y,{happy,sad,surprise},blink,time,pose){
     c.translate(w/2+r*(side*1.44+(pose?.lean||0)),h/2+r*(relax+.11*tilt+.018*breathing+.06*y-.055*happy-(pose?.lift||0)));
     c.scale(r,r*(1-relax+.013*breathing+.09*surprise-.09*happy+(pose?.stretch||0)));
     if(tilt) c.scale(1-.075*tilt,1-.075*tilt);
-    c.rotate(side*(sad*.29-grumpy*.27));
+    c.rotate(side*(sad*.29-grumpy*.27+.1*(pose?.dream||0)));
     const lid=pose?Math.max(pose.close,pose.side===side?pose.wink:0):blink;
     // Slide the lids across the iris without changing pupil proportions.
     const wink=joy>0 || (pose?.side===side && pose.wink>0);
@@ -116,6 +120,18 @@ function paintEyes(c,w,h,x,y,{happy,sad,surprise},blink,time,pose){
     const pupil=c.createLinearGradient(0,-.8,0,.8);
     pupil.addColorStop(0,'#101c32');pupil.addColorStop(.6,'#030916');pupil.addColorStop(1,'#082338');
     oval(0,-.045,.79,.815,pupil);
+    if(pose?.spiral){
+      c.save();
+      c.rotate(side*pose.spin);
+      c.globalAlpha=pose.spiral;
+      c.lineWidth=.075;c.lineCap='round';c.strokeStyle='#9ffff2';
+      c.beginPath();
+      for(let j=0;j<=90;j++){
+        const angle=j*.16,radius=.035+j*.0075;
+        c.lineTo(radius*Math.cos(angle),radius*Math.sin(angle));
+      }
+      c.stroke();c.restore();
+    }
     if(pose?.heart){c.save();c.globalAlpha=1-pose.heart}
     oval(-.31,-.43,.224,.224,'#fff');
     oval(.17,-.61,.084,.084,'#e5ffff');
@@ -162,6 +178,47 @@ function paintEyes(c,w,h,x,y,{happy,sad,surprise},blink,time,pose){
       c.fill();c.stroke();c.restore();
     }
     if(sad>.01) oval(-.08,.57,.36,.09,'rgba(168,234,255,'+sad*.75+')');
+    c.restore();
+  }
+  if(pose?.sweat>0 && pose.sweat<1){
+    const t=pose.sweat;
+    c.save();
+    c.translate(w/2+r*(2.43+pose.lean+.07*Math.sin(Math.PI*t)),h/2-r*(1.04-.75*t+pose.lift));
+    const size=r*.18*lidCycle(t,.17,.55,.28);
+    c.scale(size,size);
+    c.rotate(.21);
+    c.beginPath();c.moveTo(0,-1.2);
+    c.bezierCurveTo(-.2,-.61,-.75,-.05,-.75,.34);
+    c.bezierCurveTo(-.75,1.35,.75,1.35,.75,.34);
+    c.bezierCurveTo(.75,-.05,.2,-.61,0,-1.2);
+    c.fillStyle='#48ccff';c.fill();
+    c.lineWidth=.075;c.strokeStyle='#b6f7ff';c.stroke();
+    oval(-.32,.18,.15,.24,'#fff');
+    c.restore();
+  }
+  if(pose?.bubbles!==undefined){
+    for(let j=0;j<3;j++){
+      const t=(pose.bubbles-j*630)/2330;
+      if(t<=0 || t>=1) continue;
+      const size=r*(.065+.115*t);
+      c.save();
+      c.globalAlpha=.8*Math.sin(Math.PI*t);
+      c.translate(w/2-r*(1.65+.55*t+.1*Math.sin(7*t)),h/2-r*(.12+1.02*t));
+      oval(0,0,size,size,'#103445');
+      c.lineWidth=.012*r;c.strokeStyle='#6fdacc';c.stroke();
+      oval(-size*.32,-size*.36,size*.23,size*.23,'#f4ffff');
+      c.restore();
+    }
+  }
+  if(pose?.sneeze>0 && pose.sneeze<1){
+    const t=pose.sneeze;
+    c.save();c.globalAlpha=Math.sin(Math.PI*t);
+    for(const side of [-1,1]) for(let j=0;j<3;j++){
+      const angle=.3+j*.42;
+      const d=.85+.62*t;
+      oval(w/2+side*r*(1.44+d*Math.cos(angle)),h/2+r*(.07+d*Math.sin(angle)),
+        .043*r,.043*r,j===1?'#f3ffff':'#64e1eb');
+    }
     c.restore();
   }
   if(pose?.angerMark) drawAngerMark(c,w,h,r,pose);

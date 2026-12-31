@@ -4,7 +4,10 @@ function personWorker(){
     try{
       if(data.module){
         const {ObjectDetector}=await import(data.module);
-        const bytes=Uint8Array.from(atob(data.chunks.join('')),c=>c.charCodeAt(0));
+        const binary=atob(data.chunks.join(''));
+        data.chunks.length=0;
+        const bytes=new Uint8Array(binary.length);
+        for(let i=0;i<binary.length;i++) bytes[i]=binary.charCodeAt(i);
         model=await ObjectDetector.createFromOptions(data.files,{
           baseOptions:{modelAssetBuffer:bytes,delegate:'CPU'},
           runningMode:'IMAGE',categoryAllowlist:['person'],scoreThreshold:.48,maxResults:4
@@ -61,14 +64,15 @@ function playbackBody(frame,now){
   const b=bodyBoxes[0];
   return {x:b.x+b.w*.5,y:b.y+b.h*.25,rx:b.w*.5,ry:b.h*.5};
 }
+let bodySurface,bodyContext;
 function bodyVisible(frame,now,regions=[],limit=Infinity){
   if(personReady && !personBusy && now-lastBodyCheck>=550){
-    const surface=document.createElement('canvas');
+    const surface=bodySurface??=document.createElement('canvas');
     const width=frame.videoWidth||frame.width,height=frame.videoHeight||frame.height;
     const scale=Math.min(1,limit/Math.max(width,height));
-    surface.width=Math.round(width*scale);
-    surface.height=Math.round(height*scale);
-    const ctx=surface.getContext('2d');
+    const w=Math.round(width*scale),h=Math.round(height*scale);
+    if(surface.width!==w || surface.height!==h){surface.width=w;surface.height=h}
+    const ctx=bodyContext??=surface.getContext('2d',{willReadFrequently:true});
     ctx.drawImage(frame,0,0,surface.width,surface.height);
     const image=ctx.getImageData(0,0,surface.width,surface.height);
     personNet.postMessage({image,session:cameraSession,now},[image.data.buffer]);

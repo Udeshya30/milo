@@ -100,8 +100,11 @@ function weatherPose(pose,now){
   if(!pose || !forecastReading || !displayPrefs.reactions) return pose;
   const t=now%36000;
   if(target.idle && t>5000 && t<6800) pose.weatherLook=lidCycle(t-5000,420,710,670);
+  return weatherEyes(pose,forecastReading.mood,t,now);
+}
+function weatherEyes(pose,mood,t,now){
   const cue=lidCycle(t-7800,450,1400,680);
-  switch(forecastReading.mood){
+  switch(mood){
     case 'Sun': pose.smile=Math.min(1,pose.smile+.17);break;
     case 'Rain': pose.smile=Math.min(1,pose.smile+.12);pose.tired=(pose.tired||0)+.1;break;
     case 'Storm': pose.startled=lidCycle(t-8000,130,250,540);break;
@@ -112,7 +115,7 @@ function weatherPose(pose,now){
   }
   if(pose.startled) pose.weatherCue='surprise';
   else if(pose.weatherLook) pose.weatherCue='curious';
-  else if(cue && forecastReading.mood==='Cold') pose.weatherCue='sigh';
-  else if(cue && forecastReading.mood==='Fog') pose.weatherCue='curious';
+  else if(cue && mood==='Cold') pose.weatherCue='sigh';
+  else if(cue && mood==='Fog') pose.weatherCue='curious';
   return pose;
 }

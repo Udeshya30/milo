@@ -23,7 +23,7 @@ function follow(point,mood,rate=0){
   until=performance.now()+Math.max(650,Math.min(1450,1600/(rate||4)));
 }
 const moods=['neutral','happy','sad','surprise'];
-let demo=0,down,holdTimer;
+let demo=0,down,holdTimer,dragDistance=0,dragStart=0;
 function pointAt(e){
   target.idle=false;
   target.x=clamp(e.clientX/canvas.clientWidth*2-1);
@@ -35,6 +35,7 @@ canvas.onpointerdown=e=>{
   wake(performance.now());
   searchStart=-Infinity;
   down=e;
+  dragDistance=0;dragStart=e.timeStamp;
   touchReader.start(e.clientX,e.clientY,e.timeStamp);
   canvas.setPointerCapture(e.pointerId);
   holdTimer=setTimeout(()=>{
@@ -46,6 +47,8 @@ canvas.onpointermove=e=>{
   if(!down || e.pointerId!==down.pointerId) return;
   if(!touching && Math.hypot(e.clientX-down.clientX,e.clientY-down.clientY)<12) return;
   clearTimeout(holdTimer);
+  dragDistance+=Math.hypot(e.clientX-down.clientX,e.clientY-down.clientY);
+  down=e;
   touching=true;
   pointAt(e);
   const kind=touchReader.move(e.clientX,e.clientY,e.timeStamp,canvas.clientHeight);
@@ -64,9 +67,12 @@ canvas.onpointerup=e=>{
       tappedMood(target.mood);
     }
   }
+  const dizzy=touching && e.timeStamp-dragStart<2500 && dragDistance>canvas.clientHeight*3 && !reaction;
   down=null;
   touching=false;
-  until=manualUntil=performance.now()+2300;
+  const now=performance.now();
+  if(dizzy) manualUntil=0;
+  until=manualUntil=dizzy && beginLife('Dizzy',now)?now:now+2300;
 };
 canvas.onpointercancel=canvas.onlostpointercapture=e=>{
   if(down?.pointerId!==e.pointerId) return;
@@ -111,18 +117,23 @@ function frame(now){
     nextMoodRead=now+2000;
   }
   voiceFrame(now);
-  const primary=reactionPose(now) || restPose(now) || dancePose(now,dt,blink) || batteryIdle(now,dt,blink);
+  const deliberate=reactionPose(now);
+  syncPreviewButton();
+  const primary=livingPose(now,deliberate) || deliberate || restPose(now) || dancePose(now,dt,blink) || batteryIdle(now,dt,blink);
   updateDaytime(now);
   const pose=primary || weatherPose(expressMood(daytimeIdle(now,blink),now),now);
   animationVoice(now,pose,blink);
-  paintEyes(c,canvas.width,canvas.height,x,y,weights,blink,panel.hidden?now:0,pose);
+  if(reaction?.preview){
+    paintEyes(c,canvas.width,canvas.height,0,0,pose.previewMood||previewNeutral,0,now,pose);
+  }else paintEyes(c,canvas.width,canvas.height,x,y,weights,blink,panel.hidden?now:0,pose);
   if(pose?.dance) drawNotes(c,canvas.width,canvas.height,pose);
-  if(rest.asleep || now-rest.woke<170) drawSleep(c,canvas.width,canvas.height,now);
-  if(rest.standby){
+  if(pose?.previewSleep) drawSleep(c,canvas.width,canvas.height,pose.previewTime,pose.previewSleep);
+  else if(rest.asleep || now-rest.woke<170) drawSleep(c,canvas.width,canvas.height,now);
+  if(rest.standby || pose?.dim){
     // Leave a dim still frame on the canvas. Only wake or resize redraws it.
     c.fillStyle='rgba(0,0,0,.58)';
     c.fillRect(0,0,canvas.width,canvas.height);
-    return;
+    if(rest.standby) return;
   }
   if(rest.asleep && now-rest.since>1200) drawTimer=setTimeout(resumeDrawing,38);
   else drawRequest=requestAnimationFrame(frame);
