@@ -78,3 +78,36 @@ test('one viewer receives synthetic WebRTC video and sound and disconnects on st
   await tablet.evaluate(()=>endView());
   assert.deepEqual(errors,[]);
 });
+
+test('tablet viewer isolates sessions and ignores late signals after stopping',async t=>{
+  const source=fs.readFileSync(require.resolve('../TabletLive.js'),'utf8')
+    .replace(/^import .*$/gm,'').replace(/^export /gm,'');
+  let event,id;
+  const calls=[];
+  const server={
+    addListener(_,callback){event=callback;return {remove:()=>calls.push('removed')}},
+    async startViewer(session){id=session;return 'http://example.test/private'},
+    async stopViewer(session){assert.equal(session,id);calls.push('stopped')},
+    async answer(session,sdp){assert.equal(session,id);calls.push(sdp)}
+  };
+  const open=new Function('requireOptionalNativeModule','viewer',source+'\nreturn openTabletView')(()=>server,{});
+  const record=value=>calls.push(value);
+  const view=open(record,record,record);
+  t.after(()=>view.close());
+  await Promise.resolve();
+  assert.match(calls.at(-1),/example.test\/private/);
+  event({session:'old',type:'joined'});
+  view.signal('{"type":"answer","sdp":"early"}');
+  assert.equal(calls.length,2);
+  event({session:id,type:'joined'});
+  event({session:id,type:'offer',sdp:'offer body'});
+  assert.match(calls.at(-1),/window.startView.*offer body/);
+  view.signal('{"type":"answer","sdp":"answer body"}');
+  assert.equal(calls.at(-1),'answer body');
+  event({session:id,type:'closed'});
+  assert.equal(view.closed,true);
+  view.close();
+  event({session:id,type:'joined'});
+  view.signal('{"type":"connected"}');
+  assert.deepEqual(calls.slice(-4),['removed','stopped','window.endView()','']);
+});

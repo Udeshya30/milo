@@ -10,7 +10,7 @@ Tap to cycle through happy, sad, surprised, grumpy and neutral. Drag to guide th
 
 ## Tracking
 
-The local WebView uses an HTTPS base URL under the reserved .invalid domain for camera APIs. Its HTML, scripts, WebAssembly and model come from the app. It starts with the front camera. **Switch camera** alternates between the front and rear cameras. Camera frames stay local unless you arm Telegram photo alerts. If the WebView cannot start video, Expo GL reads a 192 × 144 live texture from Expo Camera, aiming for ten tracking updates per second. If the texture is unavailable or frozen, Milo falls back to sampling stills. In the still-image fallback, Expo writes a temporary JPEG in the app cache for each sample. Milo deletes it before passing the frame to the tracker. An interrupted capture may leave a temporary cache file. Backgrounding releases the camera while keeping the WebView mounted. The screen stays awake while Milo is open.
+The local WebView uses an HTTPS base URL under the reserved .invalid domain for camera APIs. Its HTML, scripts, WebAssembly and model come from the app. It starts with the front camera. **Switch camera** alternates between the front and rear cameras. Camera frames stay local unless you enable Telegram media sharing or live viewing. If the WebView cannot start video, Expo GL reads a 192 × 144 live texture from Expo Camera, aiming for ten tracking updates per second. If the texture is unavailable or frozen, Milo falls back to sampling stills. In the still-image fallback, Expo writes a temporary JPEG in the app cache for each sample. Milo deletes it before passing the frame to the tracker. An interrupted capture may leave a temporary cache file. Backgrounding releases the camera while keeping the WebView mounted. The screen stays awake while Milo is open.
 
 A worker runs MediaPipe without blocking the eye animation and drops intermediate input while busy. If worker startup fails, the model runs inline. MediaPipe follows one nose landmark and estimates visible facial movements. Expressions are approximations, especially sadness. Adjust the thresholds in scene/tracking.js. Milo checks for motion alongside face tracking. It groups changed pixels into separate regions and follows one at a time. A large movement or repeated small movements beside a face can draw its gaze. Milo holds that spot for about 650 ms after movement stops, then returns to a visible face or settles forward. It follows movement without identifying individual people or objects. Tune motion thresholds and timing in scene/attention.js. Large changes in illumination and a moving tablet can affect this. A recent Android System WebView with WebAssembly SIMD support is recommended. Motion and touch remain available if the model fails to load.
 
@@ -30,7 +30,7 @@ Later holds require the password. Five incorrect attempts start a 30-second wait
 
 ### Camera
 
-The unlocked panel includes a camera preview on the right. Both cameras start with mirroring off. **Flip L/R** reverses the preview, markers and gaze together for the selected camera until reload. On the live texture path, tap **Rotate** if the sensor orientation is wrong. A mint box marks the face, orange dots mark moving regions and the white crosshair shows the filtered target. Hold means Milo is keeping a recent target through a pause. Camera frames stay local unless you arm Telegram photo alerts.
+The unlocked panel includes a camera preview on the right. Both cameras start with mirroring off. **Flip L/R** reverses the preview, markers and gaze together for the selected camera until reload. On the live texture path, tap **Rotate** if the sensor orientation is wrong. A mint box marks the face, orange dots mark moving regions and the white crosshair shows the filtered target. Hold means Milo is keeping a recent target through a pause. Camera frames stay local unless you enable Telegram media sharing or live viewing.
 
 Automatic blinks start on. Both eyes close for a short blink roughly every 3.5–7 seconds, with a pause after gesture animations. Tap **Wink** to preview a wink, alternating sides on each press. The open panel also pauses idle glances, breathing and pupil size changes so you can isolate gaze movement. **Freeze eyes** stops redrawing the eyes while camera tracking continues. Tap **Resume** to restore tracking animation. **Close** hides the panel and restores full-screen eyes. Hold the eyes for 0.75 seconds to reopen it.
 
@@ -120,7 +120,11 @@ The [EfficientDet Lite0 model](https://developers.google.com/edge/mediapipe/solu
 
 ### Private Wi-Fi live viewer
 
-Run `npm start` on the Expo computer. It starts the viewer on TCP port 8791 alongside Expo. If Expo was already running separately, use `npm run live` in another terminal. Keep both devices and the computer on the same trusted private IPv4 Wi-Fi. This local setup uses HTTP and WebSocket signaling and requires direct connectivity between devices. Do not expose the port publicly or use untrusted networks. Guest Wi-Fi isolation, a VPN or firewall can block the connection.
+**Standalone Android APK** runs the viewer directly on the tablet. Keep Milo in the foreground. No computer is needed. The port changes with each new link.
+
+**Expo Go** uses a computer. Run `npm start` on the Expo computer. It starts the viewer on TCP port 8791 alongside Expo. If Expo was already running separately, use `npm run live` in another terminal.
+
+For both versions, keep all participating devices on the same trusted private IPv4 Wi-Fi. This local setup uses HTTP and WebSocket signaling and requires direct connectivity between devices. Do not expose the port publicly or use untrusted networks. Guest Wi-Fi isolation, a VPN or firewall can block the connection.
 
 1. In Milo's Telegram panel enable commands and tap **Allow live camera and microphone**. Enable the existing mic if sound is wanted. Use only with everyone’s consent.
 2. Send `/live` in the paired private chat. Open the link in Chrome or Safari and tap **Start viewing** within two minutes. Anyone with the link on the LAN can claim the single viewer slot. Keep it private.
@@ -128,3 +132,18 @@ Run `npm start` on the Expo computer. It starts the viewer on TCP port 8791 alon
 4. Tap **End view** or send `/stoplive`. Each session ends after ten minutes at most. Closing the viewer invalidates the link. Request another with `/live`. Disable live access on the tablet to prevent new requests. **Stop all** or leaving Milo also revokes remote access.
 
 The viewer server forwards WebRTC connection descriptions and does not store or relay the audio/video. There is no public endpoint, cloud relay or mobile-data support in this build.
+
+### Signed Android APK on macOS
+
+Use a fresh checkout with Node 24, JDK 17, Android SDK Build Tools 37.0.0, JAVA_HOME and ANDROID_HOME set. Keep the original signing key for updates. Back up both `~/.android/milo-release/milo.p12` and its macOS Keychain password (service `com.milo.peteyes.release`, account `milo-release`) securely outside Git. Restore both before building on another Mac.
+
+Before distributing an update, increment the Android version code in app.json. Run the following from the project root.
+
+```sh
+npm ci
+npx expo prebuild --platform android --no-install
+(cd android && NODE_ENV=production ./gradlew :milo-viewer:testDebugUnitTest :app:assembleRelease)
+node scripts/sign-android.cjs
+```
+
+Install the verified APK from `releases/`. Expo Go and the standalone app have separate storage. Close Expo Go before setup to avoid two clients polling the same Telegram bot. Grant permissions, hold the eyes to configure a password and pair Telegram again.

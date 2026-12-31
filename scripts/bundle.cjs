@@ -23,3 +23,6 @@ const loader=fs.readFileSync(speechRoot+'pocketsphinx.js','utf8')
 if(loader.includes('new Function(') || loader.includes('new_(Function,')) throw Error('Unexpected recognizer wrapper');
 const bootstrap=`const commands=${JSON.stringify(require("./commands.json"))};var Module={wasmBinary:Uint8Array.from(atob("${binary}"),c=>c.charCodeAt(0)),print:()=>{},printErr:()=>{},onRuntimeInitialized:listen};\n`;
 fs.writeFileSync('generated/keyword.milodata',fs.readFileSync('scripts/keyword.js','utf8')+'\n'+bootstrap+loader);
+
+const viewer={html:fs.readFileSync('live/index.html','utf8'),js:fs.readFileSync('live/viewer.js','utf8')};
+fs.writeFileSync('generated/viewer.js','export default '+JSON.stringify(viewer)+';\n');
