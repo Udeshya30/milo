@@ -6,11 +6,12 @@ import {weatherService} from './weather';
 import {watchCharging} from './charging';
 import {registerRootComponent,requireOptionalNativeModule} from 'expo';
 import {Asset} from 'expo-asset';
-import {File} from 'expo-file-system';
+import {File,Paths} from 'expo-file-system';
 import {useKeepAwake} from 'expo-keep-awake';
 import * as NavigationBar from 'expo-navigation-bar';
 import * as Orientation from 'expo-screen-orientation';
 import {WebView} from 'react-native-webview';
+import MediaControls from './MediaControls';
 import NativeFeed from './PreviewFeed';
 import ConfigurationPassword from './ConfigurationPassword';
 import TelegramAlerts from './TelegramAlerts';
@@ -24,10 +25,12 @@ const source = {
   html: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; connect-src blob:; media-src blob:; img-src data:; worker-src blob:">
   <style>*{margin:0;background:black;overflow:hidden;touch-action:none}canvas{display:block}</style>
-  <canvas></canvas><script>${scene}</script>`
+  <canvas></canvas><script>window.androidCamera=true;${scene}</script>`
 };
 
 
+const effects=requireOptionalNativeModule('MiloViewer');
+const cameraOff=new File(Paths.document,'milo-camera-off');
 const camera=PermissionsAndroid.PERMISSIONS.CAMERA;
 
 function ChargingIndicator({status}){
@@ -85,20 +88,43 @@ function Milo(){
   function syncBattery(){
     if(ready.current && active.current) web.current?.injectJavaScript('window.lowBattery='+lowBattery.current+';true;');
   }
+  const [initialCamera]=useState(()=>!cameraOff.exists);
+  const cameraOn=useRef(initialCamera);
   const allowed=useRef(false);
   function syncCamera(){
     if(!ready.current || !web.current) return;
-    const run=active.current && allowed.current;
+    const run=cameraOn.current && active.current && allowed.current;
     if(!run) setNative(null);
-    web.current.injectJavaScript(run?'window.resumeCamera();true;':'window.stopCamera();true;');
+    web.current.injectJavaScript('window.cameraStatus('+cameraOn.current+','+run+');true;');
   }
   const [access,setAccess]=useState('checking');
   const busy=useRef(false);
   const asked=useRef(false);
   const loaded=useRef(null);
 
+  function setCamera(on){
+    if(!active.current || !unlocked.current || cameraOn.current===on) return;
+    cameraOn.current=on;
+    try{
+      if(on && cameraOff.exists) cameraOff.delete();
+      if(!on && !cameraOff.exists) cameraOff.create();
+    }catch{
+      ToastAndroid.show('Camera setting could not be saved for next launch',ToastAndroid.LONG);
+    }
+    if(!on){
+      alerts.current?.disarm();
+      setAccess('off');
+      syncCamera();
+    }else checkCamera(true);
+  }
+
   // Android permission must work even if WebView messaging isn't ready.
   async function checkCamera(prompt){
+    if(!cameraOn.current){
+      syncCamera();
+      if(ready.current && active.current) mic.current.foreground();
+      return;
+    }
     if(busy.current) return;
     busy.current=true;
     try{
@@ -241,7 +267,7 @@ function Milo(){
   const denied=access==='denied' || blocked;
   return <View style={{flex:1,backgroundColor:'black'}}>
     <StatusBar hidden/>
-    {native && <NativeFeed key={native.id+":"+videoMode} videoMode={videoMode} photoCamera={photoCamera} request={native} web={web} cameraInterval={cameraInterval}/>}
+    {native && <NativeFeed key={native.id} videoMode={videoMode} photoCamera={photoCamera} request={native} web={web} cameraInterval={cameraInterval}/>}
     <WebView ref={web} source={source} style={{backgroundColor:'black'}}
       onLoad={()=>{
         console.info('[Milo] configuration locked · camera page loaded');
@@ -250,6 +276,10 @@ function Milo(){
         mic.current.reset();
         cameraInterval.current=100;
         ready.current=true;
+        const page=web.current;
+        effects?.prepareReactions?.().then(()=>{
+          if(page===web.current) page?.injectJavaScript('window.nativeReactions=true;true;');
+        }).catch(()=>console.warn('Milo using browser reaction sounds'));
         weather.current?.load();
         memory.current(sendMemory);
         greetings.current(sendGreetings);
@@ -259,6 +289,13 @@ function Milo(){
         if(!busy.current && active.current) mic.current.foreground();
       }}
       onMessage={({nativeEvent:{data}})=>{
+        if(data.startsWith('cue:')){
+          if(active.current && effects?.playReaction){
+            const [,name,volume]=data.split(':');
+            effects.playReaction(name,Number(volume)).catch(()=>console.warn('Milo sound unavailable'));
+          }
+          return;
+        }
         if(data==='model:handFallback') return sendHands(web.current,true);
         if(data.startsWith('live:')) return alerts.current?.liveSignal(data.slice(5));
         if(data==='config:lock') return lockConfiguration();
@@ -284,14 +321,15 @@ function Milo(){
           if(active.current && unlocked.current) greetings.current(sendGreetings,data.slice(10));
           return;
         }
+        if(data==='camera:on' || data==='camera:off') return setCamera(data==='camera:on');
         if(data==='alerts:open'){
-          if(active.current && unlocked.current) alerts.current?.open();
+          if(cameraOn.current && active.current && unlocked.current) alerts.current?.open();
           return;
         }
         if(!unlocked.current && ['mic:settings','mic:toggle','music:choose'].includes(data)) return;
         if(data==='alerts:stop') return alerts.current?.disarm();
         if(data.startsWith('alerts:')){
-          if(allowed.current && active.current) alerts.current?.receive(data);
+          if(cameraOn.current && allowed.current && active.current) alerts.current?.receive(data);
           return;
         }
         if(data.startsWith('music:')) return player.current?.command(data.slice(6));
@@ -306,7 +344,7 @@ function Milo(){
           if(data==='[Milo] standby') cameraInterval.current=500;
           if(data==='[Milo] awake' || data==='[Milo] release native') cameraInterval.current=100;
           const match=data.match(/^\[Milo\] native (front|back) (\d+)(?: (192|320))?$/);
-          if(match && allowed.current && active.current){
+          if(match && cameraOn.current && allowed.current && active.current){
             cameraInterval.current=100;
             setNative({side:match[1],id:Number(match[2]),width:Number(match[3]||192)});
           }
@@ -315,10 +353,11 @@ function Milo(){
       }}
       originWhitelist={['*']} onShouldStartLoadWithRequest={({url})=>url===source.baseUrl || url==='about:blank'}
       mediaPlaybackRequiresUserAction={false} overScrollMode="never" scrollEnabled={false}/>
+    <MediaControls web={web} hidden={configuring}/>
     {showPower && powerStatus && <ChargingIndicator status={powerStatus}/>}
-    <TelegramAlerts showPower={showPower && !!powerStatus} liveMic={live} setVideoMode={setVideoMode} bridge={alerts} web={web} active={active} camera={photoCamera}/>
+    <TelegramAlerts showPower={showPower && !!powerStatus} liveMic={live} setVideoMode={setVideoMode} bridge={alerts} web={web} active={active} cameraAvailable={!!native && cameraOn.current} camera={photoCamera}/>
     <ConfigurationPassword control={password} active={active} onUnlock={unlockConfiguration}/>
-    {denied && configuring && <View style={{position:'absolute',bottom:14,left:12,right:'41%',alignItems:'center'}}>
+    {cameraOn.current && denied && configuring && <View style={{position:'absolute',bottom:14,left:12,right:'41%',alignItems:'center'}}>
       <Pressable accessibilityRole="button" style={{backgroundColor:'#62f1cf',padding:14,borderRadius:24}}
         onPress={()=>blocked?Linking.openSettings().catch(console.warn):checkCamera(true)}>
         <Text style={{color:'#081626',fontWeight:'bold'}}>{blocked?'Open settings → Permissions → Camera':'Allow camera'}</Text>

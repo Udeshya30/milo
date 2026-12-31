@@ -7,7 +7,7 @@ function lidCycle(elapsed,closing,hold,opening){
   return 1-ease((elapsed-closing-hold)/opening);
 }
 
-function paintEyes(c,w,h,x,y,{happy,sad,surprise,grumpy},blink,time,pose){
+function paintEyes(c,w,h,x,y,{happy,sad,surprise},blink,time,pose){
   if(pose) happy=Math.max(happy,pose.smile*.78);
   if(pose?.up) y+=(-1-y)*pose.up;
   if(pose?.weatherLook){
@@ -18,16 +18,20 @@ function paintEyes(c,w,h,x,y,{happy,sad,surprise,grumpy},blink,time,pose){
   const joy=pose?.joy||0;
   const bolt=pose?.bolt||0;
   if(joy){
-    sad*=1-joy;grumpy*=1-joy;surprise*=1-joy;
+    sad*=1-joy;surprise*=1-joy;
     happy=happy*(1-joy)+pose.smile*joy;
     x*=1-joy;y*=1-joy;
   }
-  if(pose?.annoyed){
-    const a=pose.annoyed;
-    happy*=1-a;sad*=1-a;surprise*=1-a;grumpy+=(1-grumpy)*a;
-    x*=1-a;y+=(.24-y)*a;
+  let grumpy=pose?.annoyed||0;
+  if(grumpy){
+    const a=grumpy;
+    happy*=1-a;sad*=1-a;surprise*=1-a;
+    x=x*(1-a)+(pose.glare||0);y+=(.24-y)*a;
   }
-  const tired=pose?.tired||0;
+  // Evening relaxes the entire oval so the upper contour stays curved.
+  // Keep the lower edge anchored as the eyes soften.
+  const relax=pose?.roundLids ? .32*pose.tired : 0;
+  const tired=pose?.roundLids ? 0 : pose?.tired||0;
   if(pose?.pout){
     const a=pose.pout;
     happy*=1-a;grumpy*=1-a;surprise*=1-a;sad+=(1-sad)*a;
@@ -50,8 +54,8 @@ function paintEyes(c,w,h,x,y,{happy,sad,surprise,grumpy},blink,time,pose){
   for(const side of [-1,1]){
     c.save();
     const tilt=side*(pose?.curious||0);
-    c.translate(w/2+r*(side*1.44+(pose?.lean||0)),h/2+r*(.11*tilt+.018*breathing+.06*y-.055*happy-(pose?.lift||0)));
-    c.scale(r,r*(1+.013*breathing+.09*surprise-.09*happy+(pose?.stretch||0)));
+    c.translate(w/2+r*(side*1.44+(pose?.lean||0)),h/2+r*(relax+.11*tilt+.018*breathing+.06*y-.055*happy-(pose?.lift||0)));
+    c.scale(r,r*(1-relax+.013*breathing+.09*surprise-.09*happy+(pose?.stretch||0)));
     if(tilt) c.scale(1-.075*tilt,1-.075*tilt);
     c.rotate(side*(sad*.29-grumpy*.27));
     const lid=pose?Math.max(pose.close,pose.side===side?pose.wink:0):blink;
@@ -160,8 +164,30 @@ function paintEyes(c,w,h,x,y,{happy,sad,surprise,grumpy},blink,time,pose){
     if(sad>.01) oval(-.08,.57,.36,.09,'rgba(168,234,255,'+sad*.75+')');
     c.restore();
   }
+  if(pose?.angerMark) drawAngerMark(c,w,h,r,pose);
   if(pose?.blush) drawAffection(c,w,h,r,pose);
   if(pose?.twinkle!==undefined) drawChargeStars(c,w,h,r,pose.twinkle);
+}
+
+// Four rounded creases make the cartoon anger symbol above the right eye.
+function drawAngerMark(c,w,h,r,pose){
+  const size=r*.26*pose.angerMark*pose.pulse;
+  c.save();
+  c.translate(w/2+r*(2.04+pose.lean),h/2-r*(1.14+pose.lift));
+  c.rotate(-.18+pose.lean*.42);
+  c.scale(size,size);
+  c.globalAlpha=pose.angerMark;
+  c.lineCap='round';
+  c.lineWidth=.22;
+  c.strokeStyle='#ff5567';
+  c.beginPath();
+  for(let i=0;i<4;i++){
+    c.moveTo(.18,.98);
+    c.bezierCurveTo(.18,.41,.41,.18,.98,.18);
+    c.rotate(Math.PI/2);
+  }
+  c.stroke();
+  c.restore();
 }
 
 function drawChargeStars(c,w,h,r,time){

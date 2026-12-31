@@ -98,8 +98,11 @@ function rememberInteraction(kind){
 }
 
 // Only layer mood on idle animation. Leave tracking, sleep and deliberate reactions intact.
+const feelingSounds={Calm:'calm',Happy:'happy',Grumpy:'calm',Curious:'curious',
+  Tired:'sigh',Excited:'delight',Affectionate:'love'};
 function expressMood(pose,now){
   if(!pose) return;
+  pose.feeling=feelingSounds[moodName(feelings)];
   const happy=Math.max(0,(feelings.happiness-55)/45);
   const grumpy=Math.max(0,(55-feelings.happiness)/55);
   const affection=Math.max(0,(feelings.affection-15)/85);
@@ -109,7 +112,6 @@ function expressMood(pose,now){
   pose.smile=Math.min(1,(pose.smile+.5*happy+.2*affection)*(1-grumpy));
   pose.lift+=energy*.13+happy*.1*bounce;
   pose.lean=(pose.lean||0)+.12*curious*Math.sin(now/750);
-  pose.annoyed=grumpy*.66;
   pose.tired=Math.min(.88,(pose.tired||0)+Math.max(0,-energy)*.4);
   if(affection>.12 && grumpy<.15){
     pose.blush=affection*(.47+.2*Math.sin(now/550));

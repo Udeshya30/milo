@@ -7,6 +7,8 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import java.net.Inet4Address
 
 class MiloViewerModule : Module() {
+  private val sounds = ReactionSounds()
+  private val spotify = SpotifyTitle()
   @Volatile private var server: ViewerServer? = null
   @Volatile private var current = ""
 
@@ -40,11 +42,24 @@ class MiloViewerModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("MiloViewer")
     Events("viewerEvent")
+    AsyncFunction("prepareReactions") {
+      sounds.prepare(requireNotNull(appContext.reactContext))
+    }
+    AsyncFunction("playReaction") { name:String, gain:Double -> sounds.play(name, gain) }
+    AsyncFunction("spotifyTitle") {
+      spotify.read(requireNotNull(appContext.reactContext))
+    }
+    AsyncFunction("musicActive") {
+      MediaKeys(requireNotNull(appContext.reactContext)).active()
+    }
+    AsyncFunction("pressMediaKey") { action:String ->
+      MediaKeys(requireNotNull(appContext.reactContext)).press(action)
+    }
     AsyncFunction("startViewer") { id:String,html:String,script:String -> startViewer(id,html,script) }
     AsyncFunction("answer") { id:String,sdp:String -> if(current==id) server?.answer(sdp); Unit }
     AsyncFunction("heartbeat") { id:String -> if(current==id) server?.heartbeat(); Unit }
     AsyncFunction("stopViewer") { id:String -> if(current==id) shutdown() }
-    OnActivityEntersBackground { shutdown() }
-    OnDestroy { shutdown() }
+    OnActivityEntersBackground { sounds.stop(); spotify.close(); shutdown() }
+    OnDestroy { sounds.close(); spotify.close(); shutdown() }
   }
 }

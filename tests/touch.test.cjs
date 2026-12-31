@@ -31,3 +31,18 @@ test('pokes require three close taps in quick succession',()=>{
   r.move(475,100,1800,500);
   assert.equal(r.tap(420,100,2000,500),false);
 });
+
+test('angry eyes shake both ways, extend on more taps and settle without a mark',()=>{
+  const read=path=>require('node:fs').readFileSync(path,'utf8');
+  const pose=new Function('reaction','now',read('scene/eyes.js')+read('scene/touch.js')+';return touchPose(now)');
+  const poke={kind:'Poke',start:0,last:0};
+  assert.equal(pose(poke,0).angerMark,0);
+  const left=pose(poke,320),right=pose(poke,540);
+  assert.ok(left.lean<-.12 && right.lean>.12 && left.glare<0 && right.glare>0);
+  assert.equal(right.angerMark,1);
+  assert.equal(pose(poke,1700).angerMark,0);
+  assert.equal(Math.abs(pose(poke,1700).lean),0);
+  assert.equal(pose(poke,1850),undefined);
+  poke.last=900;
+  assert.equal(pose(poke,1700).angerMark,1);
+});

@@ -19,7 +19,7 @@ aside .feeling{display:grid;grid-template-columns:6em 1fr 2em;align-items:center
 aside .feeling b{text-align:right;font-variant-numeric:tabular-nums}
 aside .feeling i{background:#25394d;height:.52em;border-radius:1em}
 aside .feeling em{display:block;height:100%;border-radius:1em;transition:width .35s ease}
-#quality button[aria-pressed=true]{background:#15524f;border-color:#67e6c9;color:#cbfff6}
+#feeds button[aria-pressed=true],#quality button[aria-pressed=true]{background:#15524f;border-color:#67e6c9;color:#cbfff6}
 aside #alerts{color:#7df3d2}
 
 aside footer{align-items:stretch;flex-direction:column;gap:1.5vh}
@@ -31,10 +31,20 @@ aside canvas{width:100%;max-height:25vh;object-fit:contain;border-radius:8px}
 aside button{color:inherit;font:inherit}
 #meter{background:#233546;height:1.35vh;border-radius:1vh}
 #level{height:100%;background:linear-gradient(90deg,#38bdc9,#63efb4 70%,#ffbc55);transform-origin:left;transform:scaleX(0);transition:transform 90ms linear}
+#voiceSamples{overflow:visible}
+#voiceSamples summary{color:#96e8db;padding:.45em 0}
+#voiceSamples section{display:grid;grid-template-columns:repeat(3,1fr);gap:.4em;padding:.35em 0}
+#voiceSamples button{font-size:.92em}
+#musicSense{background:#112537;padding:.55em .7em;border-radius:.6em;color:#b5c9da}
 #speech{color:#aec6db;font-size:.94em}
 aside output{color:#ccdae6}
 </style>
 <header>Configuration<button>Close</button></header>
+<section id="feeds" aria-label="Camera, microphone and reaction sounds">
+<button id="cameraToggle" disabled>Camera</button><button id="mic">Starting mic</button><button id="cueToggle">Voice on</button>
+</section>
+<small id="feedHint">Camera off stops tracking and Telegram monitoring.</small>
+<strong id="musicSense">Playback idle</strong>
 <button id="alerts">Telegram · Off</button>
 <button id="stopAll" hidden>Stop all monitoring</button>
 <details id="displaySettings"><summary>Display &amp; weather</summary>
@@ -77,8 +87,11 @@ ${[['Happiness','#ffd06e'],['Energy','#62ebbc'],['Curiosity','#7abfff'],['Affect
 <small id="greetingStatus"></small>
 <small>Preview greetings · Owner shows heart eyes</small>
 <section id="greetingPreviews"><button>Owner</button><button>Friend</button><button>Visitor</button></section>
+<h2>Milo’s voice</h2>
+<section><button id="cueVolume">Volume 65%</button><button id="cuePreview">Try giggle</button></section>
+<details id="voiceSamples"><summary>Preview reactions</summary><section></section></details>
 <h2>Voice & music</h2>
-<section><button id="mic">Starting mic</button><button id="listen">Listen</button><button id="nameSound">My-lo</button><button id="choose">Songs</button></section>
+<section><button id="listen">Listen</button><button id="nameSound">My-lo</button><button id="choose">Songs</button></section>
 <article><span id="input">Waiting for mic</span><small id="db">— dBFS</small></article>
 <div id="meter"><div id="level"></div></div>
 <div id="speech">Loading speech…</div>

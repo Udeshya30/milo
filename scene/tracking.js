@@ -4,7 +4,7 @@ function classify(categories) {
   if(pair('mouthSmile')>.35) return 'happy';
   if(scores.jawOpen>.34 && (scores.browInnerUp>.27 || pair('eyeWide')>.2)) return 'surprise';
   if(pair('mouthFrown')>.16 || (scores.browInnerUp>.45 && pair('mouthSmile')<.12 && scores.jawOpen<.16)) return 'sad';
-  if(pair('browDown')>.52) return 'grumpy';
+  // Lowered brows are common during concentration. Only pokes trigger anger.
   return 'neutral';
 }
 
@@ -115,7 +115,8 @@ const cameraLabel=document.getElementById('cameraLabel');
 const rotateCamera=document.getElementById('rotate');
 const turns={user:0,environment:0};
 rotateCamera.onclick=()=>{turns[facing]=(turns[facing]+1)%4};
-let preferNative=false, nativeHandler;
+// The Android app needs one shared CameraView for tracking and Telegram MP4s.
+let preferNative=window.androidCamera===true, nativeHandler;
 let facing='user', mirrored=false, currentVideo, cameraSession=0, enabled=false;
 // Use one horizontal mapping for pixels, overlays and the pupil target.
 const flips={user:false,environment:false};
@@ -157,11 +158,29 @@ function releaseCamera(){
   }
   pen.clearRect(0,0,preview.width,preview.height);
 }
+const cameraToggle=document.getElementById('cameraToggle');
+let cameraWanted=true;
+cameraToggle.onclick=()=>report(cameraWanted?'camera:off':'camera:on');
+window.cameraStatus=(on,run)=>{
+  cameraWanted=on;
+  cameraToggle.disabled=false;
+  cameraToggle.textContent=on?'Camera on':'Camera off';
+  cameraToggle.setAttribute('aria-pressed',String(on));
+  alertButton.disabled=!on;
+  document.getElementById('flip').disabled=!on;
+  document.getElementById('feedHint').textContent=on?
+    'Camera off stops tracking and Telegram monitoring.':'Tracking and Telegram are paused. Turn the camera on to resume tracking.';
+  if(on && run) window.resumeCamera();
+  else window.stopCamera();
+};
 window.stopCamera=()=>{
   enabled=false;
   releaseCamera();
   retryCamera.hidden=true;
   switchCamera.disabled=true;
+  preview.hidden=true;
+  feedStats.textContent='No frames';
+  inferenceStats.textContent='';
   cameraLabel.textContent='Camera off';
   statusLine.textContent='Camera off';
 };
@@ -171,6 +190,7 @@ window.resumeCamera=()=>{
 retryCamera.onclick=()=>window.startCamera();
 switchCamera.onclick=()=>window.startCamera(facing==='user'?'environment':'user');
 window.startCamera=async (direction=facing)=>{
+  if(!cameraWanted) return;
   releaseCamera();
   enabled=true;
   facing=direction;
@@ -209,7 +229,16 @@ window.startCamera=async (direction=facing)=>{
     const rgba=liveCtx.createImageData(width,height);
     const upright=document.createElement('canvas');
     const oriented=upright.getContext('2d');
-    nativeHandler={session,fail,preview(bytes){
+    // The still-frame fallback temporarily rebinds CameraX to record a clip.
+    let recordingUntil=0;
+    function watchFeed(){
+      clearTimeout(timeout);
+      timeout=setTimeout(()=>fail('Feed paused · retry camera'),Math.max(6000,recordingUntil-performance.now()));
+    }
+    nativeHandler={session,fail,recording(seconds){
+      recordingUntil=seconds?performance.now()+(seconds+12)*1000:0;
+      watchFeed();
+    },watchFeed,preview(bytes){
       const raw=atob(bytes);
       if(raw.length===width*height*3){
         for(let i=0,j=0;i<raw.length;i+=3,j+=4){
@@ -295,8 +324,11 @@ window.startCamera=async (direction=facing)=>{
     if(session!==cameraSession) return;
     const now=performance.now();
     if(frame!==video || (video.readyState>=2 && video.currentTime!==lastFrame)){
-      clearTimeout(timeout);
-      timeout=setTimeout(()=>fail('Feed paused · retry camera'),6000);
+      if(nativeHandler) nativeHandler.watchFeed();
+      else{
+        clearTimeout(timeout);
+        timeout=setTimeout(()=>fail('Feed paused · retry camera'),6000);
+      }
       retryCamera.hidden=true;
       lastFrame=video.currentTime;
       const {width,height}=small;
@@ -354,13 +386,16 @@ window.startCamera=async (direction=facing)=>{
         candidate=null;
         mood='neutral';
       }
-      const point=choose(regions,wasAsleep?null:person,now);
+      const body=!person && playbackActive(now) && !regions.length && playbackBody(frame,now);
+      const focus=person || body || null;
+      watchDuringPlayback(now,focus,regions);
+      const point=choose(regions,wasAsleep?null:focus,now);
       if(now-searchStart<3400){
-        if(landmarks || regions.length){
+        if(focus || regions.length){
           searchStart=-Infinity;
           stabilize=createGazeFilter();
           choose=createAttention();
-          const found=person || choose(regions,null,now);
+          const found=focus || choose(regions,null,now);
           if(found) follow(stabilize(found,now),person?'happy':'neutral',rate);
         }
       }else if(point) follow(stabilize(point,now),mood,rate);
@@ -396,6 +431,9 @@ window.startCamera=async (direction=facing)=>{
   sample();
 };
 
+window.nativeRecording=(session,seconds)=>{
+  if(nativeHandler?.session===session) nativeHandler.recording(seconds);
+};
 window.nativeFrame=(session,bytes)=>{
   if(nativeHandler?.session===session) nativeHandler.frame(bytes);
 };

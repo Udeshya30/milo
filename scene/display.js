@@ -110,5 +110,9 @@ function weatherPose(pose,now){
     case 'Fog': pose.lean+=.16*cue*Math.sin(now/370);break;
     case 'Moon': pose.tired=(pose.tired||0)+.095;break;
   }
+  if(pose.startled) pose.weatherCue='surprise';
+  else if(pose.weatherLook) pose.weatherCue='curious';
+  else if(cue && forecastReading.mood==='Cold') pose.weatherCue='sigh';
+  else if(cue && forecastReading.mood==='Fog') pose.weatherCue='curious';
   return pose;
 }

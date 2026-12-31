@@ -22,7 +22,7 @@ function follow(point,mood,rate=0){
   target={x:clamp((screenX(point.x)-.5)*3.3),y:clamp((point.y-.5)*3),mood,point};
   until=performance.now()+Math.max(650,Math.min(1450,1600/(rate||4)));
 }
-const moods=['neutral','happy','sad','surprise','grumpy'];
+const moods=['neutral','happy','sad','surprise'];
 let demo=0,down,holdTimer;
 function pointAt(e){
   target.idle=false;
@@ -61,6 +61,7 @@ canvas.onpointerup=e=>{
       touchReaction('Poke',performance.now());
     }else{
       demo=(demo+1)%moods.length; target.mood=moods[demo];
+      tappedMood(target.mood);
     }
   }
   down=null;
@@ -72,7 +73,7 @@ canvas.onpointercancel=canvas.onlostpointercapture=e=>{
   clearTimeout(holdTimer);down=null;touching=false;
 };
 let x=0,y=0,last=0,blinkAt=performance.now()+2400,glancing=false;
-const weights={happy:0,sad:0,surprise:0,grumpy:0};
+const weights={happy:0,sad:0,surprise:0};
 let fpsStart,fpsCount=0,drawTimer,drawRequest;
 function resumeDrawing(){
   clearTimeout(drawTimer);
@@ -92,6 +93,8 @@ function frame(now){
     drawRequest=requestAnimationFrame(frame);
     return;
   }
+  // Without frames, keep the sleep timer running for touch and sound wake.
+  if(!cameraWanted && panel.hidden) checkRest(now,[]);
   if(!rest.asleep && !touching && !search(now) && now>until){
     glancing=panel.hidden && !glancing && until>0 && target.idle===true;
     target={x:glancing?(Math.random()-.5)*.42:0,
@@ -107,10 +110,13 @@ function frame(now){
     refreshMood();
     nextMoodRead=now+2000;
   }
-  const primary=reactionPose(now) || restPose(now) || batteryIdle(now,dt,blink);
+  voiceFrame(now);
+  const primary=reactionPose(now) || restPose(now) || dancePose(now,dt,blink) || batteryIdle(now,dt,blink);
   updateDaytime(now);
   const pose=primary || weatherPose(expressMood(daytimeIdle(now,blink),now),now);
+  animationVoice(now,pose,blink);
   paintEyes(c,canvas.width,canvas.height,x,y,weights,blink,panel.hidden?now:0,pose);
+  if(pose?.dance) drawNotes(c,canvas.width,canvas.height,pose);
   if(rest.asleep || now-rest.woke<170) drawSleep(c,canvas.width,canvas.height,now);
   if(rest.standby){
     // Leave a dim still frame on the canvas. Only wake or resize redraws it.

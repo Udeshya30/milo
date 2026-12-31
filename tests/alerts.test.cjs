@@ -82,3 +82,70 @@ test('motion MP4 has bounded recording, correct Telegram field and cache cleanup
   assert.throws(()=>videoBody(123,Buffer.from('invalid')),/Invalid MP4/);
   assert.match(read('PreviewFeed.js'),/mute videoQuality="480p"/);
 });
+
+test('JPEG fallback binds a muted recorder only for a clip and resumes sampling',async()=>{
+  const code=require('@babel/core').transformSync(read('NativeFeed.js')
+    .replace(/^import .*$/gm,'').replace('export default ',''),
+    {configFile:false,babelrc:false,plugins:['@babel/plugin-transform-react-jsx']}).code;
+  let recording=false,cleanup,installed=false,slot=0;
+  const refs=[],messages=[],photoCamera={current:null};
+  const useRef=value=>refs[slot++]??={current:value};
+  const useLayoutEffect=fn=>{if(!installed){cleanup=fn();installed=true}};
+  const useState=()=>[recording,value=>{recording=value}];
+  const React={createElement:(type,props)=>({type,props})};
+  const feed=new Function('React','CameraView','useRef','useLayoutEffect','useState',code+';return NativeFeed')(
+    React,'camera',useRef,useLayoutEffect,useState);
+  function render(){
+    slot=0;
+    return feed({request:{id:7,side:'front'},photoCamera,videoMode:true,
+      web:{current:{injectJavaScript:line=>messages.push(line)}}});
+  }
+  assert.equal(render().type.name,'StillFeed');
+  const handle=photoCamera.current;
+  const clip=handle.recordAsync({maxDuration:30});
+  const {props}=render();
+  assert.equal(props.mode,'video');
+  assert.ok(props.mute);
+  assert.equal(props.facing,'front');
+  props.ref.current={recordAsync:async opts=>({uri:'sample.mp4',duration:opts.maxDuration})};
+  await props.onCameraReady();
+  assert.equal((await clip).duration,30);
+  assert.equal(render().type.name,'StillFeed');
+  assert.match(messages[0],/nativeRecording\(7,30\)/);
+  assert.match(messages[1],/nativeRecording\(7,0\)/);
+  const cancelled=handle.recordAsync({maxDuration:10});
+  handle.stopRecording();
+  assert.equal(await cancelled,null);
+  assert.equal(render().type.name,'StillFeed');
+  cleanup();
+  assert.equal(photoCamera.current,null);
+});
+
+test('Android video handle becomes available only after a usable GL frame',async()=>{
+  const code=require('@babel/core').transformSync(read('PreviewFeed.js')
+    .replace(/^import .*$/gm,'').replace('export default ',''),
+    {configFile:false,babelrc:false,plugins:['@babel/plugin-transform-react-jsx']}).code;
+  let cleanup,sample,valid=false;
+  const React={createElement:(type,props,...children)=>({type,props,children})};
+  const mocks={React,CameraView:'camera',GLView:'gl',PixelRatio:{get:()=>1},
+    useRef:current=>({current}),useLayoutEffect:fn=>{cleanup=fn()},
+    rgbEncoder:()=>()=>'',setTimeout:(fn,delay)=>{if(delay<4000) sample=fn},clearTimeout(){}};
+  const feed=new Function(...Object.keys(mocks),code+';return TextureFeed')(...Object.values(mocks));
+  const photoCamera={current:null};
+  const {children:[camera,view]}=feed({request:{width:192,id:1},web:{current:null},
+    cameraInterval:{current:100},photoCamera,videoMode:true,onFallback:()=>assert.fail('Unexpected fallback')});
+  view.props.ref.current={createCameraTextureAsync:async()=>1,destroyObjectAsync:async()=>{}};
+  camera.props.ref.current={recordAsync:async()=>({uri:'video.mp4'})};
+  camera.props.onCameraReady();
+  view.props.onContextCreate({createFramebuffer(){},bindFramebuffer(){},framebufferTexture2D(){},
+    checkFramebufferStatus(){return 1},FRAMEBUFFER_COMPLETE:1,endFrameEXP(){},
+    readPixels(...args){if(valid) args.at(-1).fill(255)}});
+  await new Promise(setImmediate);
+  sample();
+  assert.equal(photoCamera.current,null);
+  valid=true;
+  sample();
+  assert.equal((await photoCamera.current.recordAsync()).uri,'video.mp4');
+  cleanup();
+  assert.equal(photoCamera.current,null);
+});

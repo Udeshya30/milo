@@ -17,7 +17,7 @@ function wake(now){
   report('[Milo] awake');
 }
 function checkRest(now,regions){
-  if(playing || listening || regions.length || touching || frozen || now<manualUntil || reaction || rest.lastMotion===null){
+  if(playbackActive(now) || listening || regions.length || touching || frozen || now<manualUntil || reaction || rest.lastMotion===null){
     wake(now);
   }else if(!rest.asleep && now-rest.lastMotion>=quietPeriod){
     rest.asleep=true;

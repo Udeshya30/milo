@@ -24,7 +24,7 @@ function daytimePose(period,t,blink){
   if(period==='Evening'){
     const sway=Math.sin(t/1080);
     return {close:blink,lift:.043*Math.sin(t/740),lean:.085*sway,
-      smile:.32+.16*sway,tired:.21+.055*sway};
+      smile:.32+.16*sway,tired:.21+.055*sway,roundLids:true};
   }
   const slowBreath=Math.sin(t/940);
   t=t%19200;
@@ -58,6 +58,7 @@ function daytimeIdle(now,blink){
      listening || now-searchStart<3400) return;
   periodStart??=now;
   const pose=daytimePose(localPeriod,now-periodStart,blink);
+  pose.period=localPeriod;
   if(!blinks){pose.close=0;pose.wink=0}
   return pose;
 }

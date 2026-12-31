@@ -68,7 +68,12 @@ function touchPose(now){
   }
   if(kind==='Poke' && t<last-start+1850){
     const annoyed=lidCycle(t,170,last-start+1050,630);
-    return {smile:0,close:lidCycle(t,70,75,165),annoyed,
-      lift:-.09*annoyed,lean:.12*Math.sin(t/48)*Math.exp(-t/340)};
+    // Keep the shake continuous across extra taps, then ease back to center.
+    const shake=lidCycle(t,190,last-start+620,520)*Math.sin(t*2*Math.PI/430);
+    const angerMark=lidCycle(t-95,145,last-start+960,410);
+    return {smile:0,close:lidCycle(t,70,75,165),annoyed,angerMark,
+      lift:-.09*annoyed,lean:.135*shake,glare:.24*shake,
+      pulse:1+.18*Math.exp(-Math.max(0,t-240)/350)*Math.cos((t-240)/48)
+        +.06*Math.sin(t/75)};
   }
 }

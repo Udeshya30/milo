@@ -12,7 +12,7 @@ test('expression cues',()=>{
   assert.equal(mood({mouthSmileLeft:.8,mouthSmileRight:.7}),'happy');
   assert.equal(mood({mouthFrownLeft:.4,mouthFrownRight:.4}),'sad');
   assert.equal(mood({jawOpen:.8,browInnerUp:.7}),'surprise');
-  assert.equal(mood({browDownLeft:.8,browDownRight:.7}),'grumpy');
+  assert.equal(mood({browDownLeft:.8,browDownRight:.7}),'neutral');
 });
 function pixels(...boxes){
   const frame=new Uint8Array(96*54*4);
@@ -161,7 +161,7 @@ test('mic autostarts, pauses, resumes and respects explicit off after reload',as
     input.fill(0);sample();
     assert.ok(!sent.includes("window.soundActivity();true;"));
     input[12]=6000;sample();
-    assert.equal(sent.at(-2),'window.soundActivity();true;');
+    assert.match(sent.at(-2),/^window\.soundActivity\((true)?\);true;$/);
     assert.ok(sent.at(-1).startsWith('window.micAudio('));
   }
   await control.message('toggle');
@@ -169,6 +169,7 @@ test('mic autostarts, pauses, resumes and respects explicit off after reload',as
   control=mic(web,active,interval);
   await control.foreground();
   assert.equal(captures,0);
+  assert.match(sent.at(-1),/Mic off/);
   await control.message('toggle');
   assert.equal(captures,1);
   control.background();
@@ -187,6 +188,57 @@ test('camera, model, gaze and touch',async t=>{
   await page.addInitScript(()=>{window.messages=[];window.ReactNativeWebView={postMessage:m=>messages.push(m)}});
   await page.route('https://milo.invalid/',route=>route.fulfill({contentType:'text/html',body:html}));
   await page.goto('https://milo.invalid/');
+  // A relaxed evening eye should rise at the center, even at maximum droop.
+  assert.ok(await page.evaluate(()=>{
+    const sample=document.createElement('canvas');
+    sample.width=960;sample.height=540;
+    const ctx=sample.getContext('2d',{willReadFrequently:true});
+    const r=Math.min(960*.166,540*.31);
+    return [0,1696,5089].every(time=>{
+      const pose=daytimePose('Evening',time,0);
+      paintEyes(ctx,960,540,0,0,{happy:0,sad:0,grumpy:0,surprise:0},0,time,pose);
+      const pixels=ctx.getImageData(0,0,960,270).data;
+      function top(x){
+        for(let y=0;y<270;y++) if(pixels[(y*960+Math.round(x))*4]>110) return y;
+        return 270;
+      }
+      return [-1,1].every(side=>{
+        const x=480+r*(side*1.44+pose.lean);
+        return top(x)+6<Math.min(top(x-.36*r),top(x+.36*r));
+      });
+    });
+  }),'Evening eyes should have rounded upper edges');
+
+  assert.ok(await page.evaluate(()=>{
+    stopCue();
+    const previous={...dance},last=rest.lastMotion;
+    micOn=true;
+    const now=performance.now();
+    soundActivity(true);
+    const silent=!dancePose(now,64,0) && !window.musicHeard;
+    tabletMusic(true);
+    const initial=!dancePose(now,64,0);
+    const pose=dancePose(now+1400,64,0);
+    drawNotes(c,canvas.width,canvas.height,pose);
+    const expired=!dancePose(now+3100,64,0);
+    tabletMusic(false);
+    musicStatus({playing:true,label:'Playing',volume:55,title:'Test'});
+    dance.attentionUntil=dance.soundAfter=now;
+    soundActivity(false);
+    const ordinary=!!dancePose(now,64,0);
+    soundActivity(true);
+    const looked=Number.isFinite(searchStart) && !dancePose(now+300,64,0);
+    const resumed=!!dancePose(now+3500,64,0);
+    searchStart=-Infinity;
+    dance.attentionUntil=now+2400;
+    const person=!dancePose(now+200,64,0) && !!dancePose(now+2500,64,0);
+    musicStatus({playing:false,label:'Paused',volume:55,title:'Test'});
+    const stopped=!dancePose(now+2600,64,0) && dance.amount===0;
+    micOn=false;
+    Object.assign(dance,previous);
+    rest.lastMotion=last;
+    return silent && initial && expired && ordinary && looked && resumed && person && stopped;
+  }));
   assert.ok(await page.evaluate(()=>{
     const prefs={clock:true,date:true,battery:true,weather:true,reactions:true};
     const reading={temperature:29,sky:'Sun',day:true,mood:'Sun',at:Date.now()};
@@ -264,6 +316,14 @@ test('camera, model, gaze and touch',async t=>{
   await page.mouse.up();
   assert.equal(await page.isVisible('aside'),false);
   await page.evaluate(()=>setConfiguration(true));
+  // Android should never let getUserMedia take the recorder's camera.
+  assert.ok(await page.evaluate(async()=>{
+    await startCamera();
+    const native=!!nativeHandler && messages.some(m=>m.startsWith('[Milo] native front '));
+    stopCamera();
+    preferNative=false;
+    return native;
+  }));
   // Camera startup must also work without a native message bridge.
   await page.evaluate(async ()=>{
     const get=navigator.mediaDevices.getUserMedia;
@@ -284,7 +344,24 @@ test('camera, model, gaze and touch',async t=>{
   }),['ended',true,false]);
   await page.click('text=Switch camera');
   await page.waitForSelector('text=Front · normal');
-  await page.evaluate(()=>{stopCamera();resumeCamera();resumeCamera()});
+  // Simulate native acknowledgement and ensure a stale resume cannot reopen a disabled camera.
+  assert.deepEqual(await page.evaluate(()=>{
+    const requests=[];
+    window.ReactNativeWebView={postMessage:m=>requests.push(m)};
+    cameraStatus(true,true);
+    micStatus('Mic on');
+    cameraToggle.click();
+    cameraStatus(false,false);
+    resumeCamera();
+    const stopped=!enabled && !currentVideo && preview.hidden && alertButton.disabled &&
+      switchCamera.disabled && !streams.some(stream=>stream.active);
+    micButton.click();
+    cameraToggle.click();
+    delete window.ReactNativeWebView;
+    cameraStatus(true,true);
+    resumeCamera();
+    return [stopped,micOn,cuePrefs.on,requests.filter(m=>/^(camera:|mic:)/.test(m)),alertButton.disabled];
+  }),[true,true,true,['camera:off','mic:toggle','camera:on'],false]);
   await page.waitForFunction(()=>streams.length===4 && statusLine.textContent.includes('samples/s'));
   assert.equal(await page.evaluate(()=>streams.filter(s=>s.active).length),1);
   for(const [i,bytes] of [...generated('modules'),...['face','runtime'].map(n=>fs.readFileSync('generated/'+n+'.milodata','base64'))].entries()){
@@ -389,7 +466,7 @@ test('camera, model, gaze and touch',async t=>{
   await page.click('text=Blinks off');
   assert.equal(await page.evaluate(()=>blinks),true);
   for(const side of [-1,1]){
-    await page.click('text=Wink');
+    await page.click('#wink');
     assert.deepEqual(await page.evaluate(()=>{
       const pose=reactionPose(reaction.start+310);
       return [pose.side,pose.wink,pose.close];
@@ -589,6 +666,23 @@ test('camera, model, gaze and touch',async t=>{
     return result;
   });
   assert.deepEqual(wakeResult,[false,2,true,0]);
+  assert.ok(await page.evaluate(()=>{
+    // A live camera sample with a stationary face must suppress the idle dance.
+    const original=detector,prev={...dance};
+    detector={detectForVideo:()=>({
+      faceLandmarks:[{1:{x:.52,y:.4},10:{y:.3},152:{y:.5},234:{x:.42},454:{x:.61}}],
+      faceBlendshapes:[{categories:[]}]
+    })};
+    tabletMusic(true);
+    dance.attentionUntil=-Infinity;
+    previewFrame(cameraSession,testFrame);
+    const now=performance.now();
+    const watching=dance.attentionUntil>now+2000 && !dancePose(now,50,0);
+    tabletMusic(false);
+    detector=original;
+    Object.assign(dance,prev);
+    return watching;
+  }));
   await page.waitForFunction(t=>last>t && !rest.standby && !preview.hidden,stoppedAt,{timeout:1500});
   await page.click('text=Flip L/R');
   await page.evaluate(()=>previewFrame(cameraSession,testFrame));
@@ -599,6 +693,7 @@ test('camera, model, gaze and touch',async t=>{
   await page.evaluate(()=>{stopCamera();setConfiguration(false)});
   // A non-speech transient must wake Milo before the keyword worker loads.
   assert.deepEqual(await page.evaluate(()=>{
+    stopCue();
     rest.asleep=rest.standby=true;
     rest.since=0;
     micStatus('Mic off');
@@ -628,6 +723,12 @@ test('camera, model, gaze and touch',async t=>{
     inputLevel(-30);
   });
   assert.equal(await page.locator('#db').textContent(),'-30 dBFS');
+  await page.evaluate(()=>meterStatus());
+  assert.equal(await page.locator('#musicSense').textContent(),'Playback idle');
+  await page.evaluate(()=>tabletMusic(true));
+  assert.match(await page.locator('#musicSense').textContent(),/Tablet audio/);
+  await page.evaluate(()=>tabletMusic(false));
+  assert.equal(await page.locator('#musicSense').textContent(),'Playback idle');
   assert.ok(await page.evaluate(()=>levelBar.style.transform!=='scaleX(0)'));
   await page.evaluate(()=>{lastInput=-Infinity;meterStatus()});
   assert.equal(await page.locator('#input').textContent(),'No audio frames');
@@ -661,8 +762,20 @@ test('camera, model, gaze and touch',async t=>{
   await page.waitForFunction(()=>!rest.asleep && Number.isFinite(searchStart),null,{timeout:2500});
   assert.equal(await page.evaluate(()=>search(searchStart+400)&&target.x>.6&&search(searchStart+1200)&&target.x<-.6),true);
   assert.equal(await page.evaluate(()=>{pauseKeyword();return micOn}),false);
-  assert.equal(await page.locator('#sound').count(),0);
-  assert.doesNotMatch(html,/new Audio\(|data:audio|soundClips/);
+  assert.equal(await page.locator('#cueToggle').textContent(),'Voice on');
+  await page.click('#voiceSamples summary');
+  assert.equal(await page.locator('#voiceSamples button').count(),20);
+  await page.click('#voiceSamples button:text-is("Angry")');
+  await page.waitForFunction(()=>cueAudio?.src===cueURLs.get('grumpy') && cueAudio.currentTime>.02,null,{timeout:2500});
+  await page.click('#voiceSamples button:text-is("Happy")');
+  await page.waitForFunction(()=>cueAudio?.src===cueURLs.get('happy') && cueAudio.currentTime>.02,null,{timeout:2500});
+  await page.click('#voiceSamples summary');
+  await page.click('#cuePreview');
+  await page.waitForFunction(()=>cueAudio && !cueAudio.paused && cueAudio.currentTime>.02,null,{timeout:2500});
+  await page.click('#cueToggle');
+  assert.ok(await page.evaluate(()=>!cueAudio && !cuePrefs.on));
+  await page.click('#cueToggle');
+  await page.evaluate(()=>{stopCue();window.nativeReactions=true;messages.length=0});
   await page.evaluate(()=>{setConfiguration(false);reaction=null;rest.asleep=rest.standby=true});
   await page.mouse.move(270,110);
   await page.mouse.down();
@@ -676,8 +789,19 @@ test('camera, model, gaze and touch',async t=>{
   for(const x of [455,360,455]) await page.mouse.move(x,340);
   await page.mouse.up();
   assert.equal(await page.evaluate(()=>reaction?.kind),'Tickle');
+  await page.waitForFunction(()=>messages.some(m=>/^cue:(giggle|laugh):/.test(m)),null,{timeout:1500});
+  await page.waitForTimeout(120);
+  assert.equal(await page.evaluate(()=>messages.filter(m=>/^cue:(giggle|laugh):/.test(m)).length),1);
+  assert.ok(await page.evaluate(()=>{
+    const saved=feelings;
+    feelings={...saved,happiness:0,energy:65};
+    const idle=expressMood({smile:0,lift:0},performance.now());
+    feelings=saved;
+    return !moods.includes('grumpy') && !idle.annoyed && idle.feeling==='calm';
+  }));
   for(let i=0;i<3;i++) await page.mouse.click(250,275);
   assert.equal(await page.evaluate(()=>reaction?.kind),'Poke');
+  await page.waitForFunction(()=>messages.some(m=>m.startsWith('cue:grumpy:')),null,{timeout:1500});
   assert.ok(await page.evaluate(()=>!reactionPose(reaction.last+2000)));
   assert.ok(await page.evaluate(()=>{
     setConfiguration(true);
@@ -758,6 +882,10 @@ test('local queue selection, volume, duck, wrap, auto advance and pause',async()
   await queue.command('choose');
   await queue.command('play');
   assert.equal(state.title,'one');
+  current.event({playing:false,isBuffering:true});
+  assert.equal(state.playing,false);
+  current.event({playing:true});
+  assert.equal(state.playing,true);
   await queue.command('duck');
   assert.ok(current.volume<.1);
   await queue.command('restore');

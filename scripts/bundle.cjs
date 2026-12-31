@@ -14,7 +14,12 @@ for(const [name,file] of Object.entries({
 const code = ['vision_bundle.mjs','wasm/vision_wasm_internal.js'].map(file =>
   fs.readFileSync(root+file,'base64'));
 fs.writeFileSync('generated/modules.js','export default '+JSON.stringify(code)+';\n');
-const scene = ['eyes','attention','touch','gestures','sleep','daytime','debug','display','personality','familiar','sfaceWorker','sface','greetings','personWorker','alerts','live','voice','faceWorker','tracking','main'].map(file=>fs.readFileSync('scene/'+file+'.js','utf8')).join('\n');
+const durations=require('../audio/voiceDurations.json');
+const cues=Object.fromEntries(Object.keys(durations).map(name=>[
+  name,fs.readFileSync('modules/milo-viewer/android/src/main/assets/milo/'+name+'.mp3','base64')
+]));
+const scene = 'const cueDuration='+JSON.stringify(durations)+',cueMP3='+JSON.stringify(cues)+';\n'+
+  ['eyes','attention','touch','gestures','sleep','daytime','debug','display','personality','familiar','sfaceWorker','sface','greetings','personWorker','alerts','live','voice','reactions','dance','faceWorker','tracking','main'].map(file=>fs.readFileSync('scene/'+file+'.js','utf8')).join('\n');
 fs.writeFileSync('generated/scene.js','export default '+JSON.stringify(scene)+';\n');
 
 // Package the offline keyword worker without runtime code generation.

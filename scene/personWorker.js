@@ -53,13 +53,23 @@ function startPeople(module,files,chunks){
     personNet.postMessage({module,files,chunks});
   });
 }
-function bodyVisible(frame,now,regions=[]){
+// Share the existing body worker with the idle animation. Only sample a
+// low-resolution frame about once per second when a face isn't available.
+function playbackBody(frame,now){
+  if(now-lastBodyCheck>=1100) bodyVisible(frame,now,[],320);
+  if(bodySession!==cameraSession || now-lastBody>=1600 || !bodyBoxes.length) return;
+  const b=bodyBoxes[0];
+  return {x:b.x+b.w*.5,y:b.y+b.h*.25,rx:b.w*.5,ry:b.h*.5};
+}
+function bodyVisible(frame,now,regions=[],limit=Infinity){
   if(personReady && !personBusy && now-lastBodyCheck>=550){
     const surface=document.createElement('canvas');
-    surface.width=frame.videoWidth||frame.width;
-    surface.height=frame.videoHeight||frame.height;
+    const width=frame.videoWidth||frame.width,height=frame.videoHeight||frame.height;
+    const scale=Math.min(1,limit/Math.max(width,height));
+    surface.width=Math.round(width*scale);
+    surface.height=Math.round(height*scale);
     const ctx=surface.getContext('2d');
-    ctx.drawImage(frame,0,0);
+    ctx.drawImage(frame,0,0,surface.width,surface.height);
     const image=ctx.getImageData(0,0,surface.width,surface.height);
     personNet.postMessage({image,session:cameraSession,now},[image.data.buffer]);
     personBusy=true;

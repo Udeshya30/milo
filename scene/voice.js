@@ -1,4 +1,3 @@
-// Reaction sounds are paused. Archived cues and handlers live in audio/.
 let keywordWorker,micOn=false,keywordReady=false;
 const micButton=document.getElementById('mic');
 let searchStart=-Infinity,callAt=-Infinity;
@@ -41,6 +40,7 @@ function meterStatus(){
     dbLine.textContent='— dBFS';
     inputLine.textContent=micOn?'No audio frames':micButton.textContent;
   }
+  updateMusicStatus(now);
   const text=!micOn?'Speech paused':speechError?'Speech error · retry mic':
     !keywordReady?'Loading speech…':rest.asleep?'Asleep · sound wake':
     listening?'Listening…':now-lastProcessed>2500?'Waiting for speech engine':
@@ -65,13 +65,13 @@ window.speechFailed=()=>{
 window.micStatus=label=>{
   micButton.textContent=label;
   micOn=label==='Mic on';
+  micButton.setAttribute('aria-pressed',String(micOn));
   meterStatus();
 };
 window.pauseKeyword=()=>{
   micOn=false;
   lastInput=lastProcessed=lastSound=-Infinity;
-  micButton.textContent="Mic paused";
-  meterStatus();
+  window.micStatus('Mic paused');
   if(listening){finishListening();manualUntil=until=0;heardLine.textContent="Listening paused"}
 
   keywordWorker?.postMessage('reset');
@@ -100,9 +100,18 @@ window.loadKeyword=()=>{
     if(listening && typeof data==='object') runCommand(data.action,data.phrase);
   };
 };
-window.soundActivity=()=>{
+window.soundActivity=standout=>{
+  if(performance.now()<echoUntil) return;
   lastSound=performance.now();
-  if(!micOn || document.hidden || playing) return;
+  if(!micOn || document.hidden) return;
+  if(playbackActive(lastSound)){
+    if(standout && lastSound>=dance.soundAfter && danceIdle(lastSound) && !reaction && !frozen){
+      dance.soundAfter=lastSound+7500;
+      searchStart=lastSound;
+      wake(lastSound);
+    }
+    return;
+  }
   if(rest.asleep) callMilo();
   else rest.lastMotion=performance.now();
 };
@@ -110,7 +119,7 @@ window.micAudio=(encoded,rate)=>{
   if(!micOn || document.hidden || (!broadcast && (!keywordReady || rest.asleep))) return;
   let pcm=new Int16Array(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)).buffer);
   if(broadcast) liveAudio(pcm,rate);
-  if(!keywordReady || rest.asleep) return;
+  if(!keywordReady || rest.asleep || performance.now()<echoUntil) return;
   if(rate!==16000){
     const converted=new Int16Array(Math.round(pcm.length*16000/rate));
     for(let i=0;i<converted.length;i++) converted[i]=pcm[Math.floor(i*rate/16000)];
@@ -125,10 +134,14 @@ const listenButton=document.getElementById('listen');
 const playButton=document.getElementById('play');
 let listening=false,playing=false,listenTimer;
 window.musicStatus=({label,title,playing:active,volume})=>{
+  const now=performance.now();
+  const wasPlaying=playbackActive(now);
   playing=active;
+  // Android also reports Milo's audio. Discard duplicate readings on pause.
+  dance.tabletUntil=-Infinity;
+  playbackChanged(now,wasPlaying);
   playButton.textContent=active?'Pause':'Play';
   document.getElementById('track').textContent=label+' · '+volume+'% '+title;
-  if(active) wake(performance.now());
 };
 function finishListening(){
   clearTimeout(listenTimer);
@@ -141,6 +154,7 @@ function beginListening(fromVoice){
     heardLine.textContent=micOn?'Speech not ready':'Enable mic first';
     return;
   }
+  stopCue();
   clearTimeout(listenTimer);
   if(!fromVoice) keywordWorker.postMessage('listen');
   const now=performance.now();
