@@ -9,9 +9,9 @@ import NativeFeed from './NativeFeed';
 const width=192,height=144;
 const surface={position:'absolute',width:width/PixelRatio.get(),height:height/PixelRatio.get()};
 
-export default function PreviewFeed({request,web,cameraInterval}){
+export default function PreviewFeed({request,web,cameraInterval,photoCamera,videoMode}){
   const [fallback,setFallback]=useState(false);
-  const camera=useRef(null),view=useRef(null),context=useRef(null);
+  const camera=photoCamera,view=useRef(null),context=useRef(null);
   const ready=useRef(false),started=useRef(false);
   const alive=useRef(true),timer=useRef(),texture=useRef(null);
   function release(){
@@ -73,7 +73,8 @@ export default function PreviewFeed({request,web,cameraInterval}){
   }
   if(fallback) return <NativeFeed request={request} web={web} cameraInterval={cameraInterval}/>;
   return <>
-    <CameraView style={surface} ref={camera} facing={request.side} pictureSize="640x480"
+    <CameraView mode={videoMode?'video':'picture'} mute videoQuality="480p"
+      animateShutter={false} style={surface} ref={camera} facing={request.side} pictureSize="640x480"
       onCameraReady={()=>{ready.current=true;start()}} onMountError={recover}/>
     <GLView style={surface} ref={view} msaaSamples={0} onContextCreate={gl=>{context.current=gl;start()}}/>
   </>;

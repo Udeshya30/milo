@@ -9,8 +9,13 @@ function classify(categories) {
 }
 
 const report = message=>window.ReactNativeWebView?.postMessage(message);
+report('[Milo] live capabilities '+[typeof RTCPeerConnection,typeof HTMLCanvasElement.prototype.captureStream,typeof AudioContext].join(' '));
 window.parts = [[],[],[],[]];
 let detector,handDetector,handStatus='Loading Shh';
+window.personParts=[];
+let resolvePeople;
+const personBytes=new Promise(resolve=>{resolvePeople=resolve});
+window.finishPeople=()=>resolvePeople(window.personParts.splice(0));
 window.handParts=[];
 let resolveHand;
 const handBytes=new Promise(resolve=>{resolveHand=resolve});
@@ -65,6 +70,11 @@ window.loadModel = async ()=>{
     }finally{
       (await handBytes).length=0;
     }
+    const chunks=await personBytes;
+    if(chunks.length){
+      try{await startPeople(module,files,chunks)}catch{report('[Milo] body model unavailable')}
+      chunks.length=0;
+    }
   }catch(error){
     console.error(error);
     modelLine.textContent='Motion only';
@@ -97,6 +107,12 @@ document.getElementById('flip').onclick=()=>{
   if(target.point && !touching && performance.now()>manualUntil) target.x=-target.x;
 };
 function releaseCamera(){
+  if(broadcast){window.endView();liveSignal('failed')}
+  snapshotUntil=enrollUntil=0;
+  if(alertsArmed){
+    alertsArmed=false;
+    report('alerts:stop');
+  }
   cameraSession++;
   rest.asleep=rest.standby=false;
   preview.hidden=false;
@@ -199,6 +215,7 @@ window.startCamera=async (direction=facing)=>{
   const small=document.createElement('canvas');
   small.width=96; small.height=54;
   const ctx=small.getContext('2d',{willReadFrequently:true});
+  const monitor=watchScene();
   let choose=createAttention();
   let gesture=createGestures();
   let stabilize=createGazeFilter();
@@ -253,9 +270,11 @@ window.startCamera=async (direction=facing)=>{
       const pixels=ctx.getImageData(0,0,width,height).data;
       const regions=motionRegions(pixels,previous,width,height);
       previous=pixels;
+      liveFrame(frame,now);
       const wasAsleep=rest.asleep;
       checkRest(now,regions);
-      if(rest.asleep){
+      if(rest.asleep && snapshotUntil<=now && enrollUntil<=now){
+        monitor(frame,now,regions,null);
         showSample(frame,null,regions,'Asleep',0);
         if(frame===video) setTimeout(sample,rest.standby?500:225);
         return;
@@ -277,6 +296,7 @@ window.startCamera=async (direction=facing)=>{
       }
       const analyzed=performance.now();
       const landmarks=face?.faceLandmarks[0];
+      try{monitor(frame,now,regions,landmarks)}catch{alertButton.textContent='Telegram · Capture failed'}
       let person;
       if(landmarks){
         const nose=landmarks[1];
@@ -309,7 +329,7 @@ window.startCamera=async (direction=facing)=>{
         }
       }else if(point) follow(stabilize(point,now),mood,rate);
       // No hand work during sleep or when there is no visible face.
-      const hand=landmarks && handDetector?.detectForVideo(frame,now);
+      const hand=!playing && landmarks && handDetector?.detectForVideo(frame,now);
       const kind=gesture(now,person,regions,face,hand);
       if(kind) reactTo(kind,now);
       if(previousTime){

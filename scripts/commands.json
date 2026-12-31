@@ -1,0 +1,14 @@
+{
+  "play":["play","play music","play some music","play a song","resume","continue","gaana chalao"],
+  "pause":["stop","pause","stop music","pause music","bas karo"],
+  "next":["next","next song","skip","change the song","agla gaana"],
+  "previous":["previous","previous song","go back"],
+  "louder":["volume up","louder","increase the volume"],
+  "softer":["volume down","softer","decrease the volume"],
+  "wink":["wink","wink at me"],
+  "smile":["smile","thank you","hello"],
+  "left":["look left"],
+  "right":["look right"],
+  "sleep":["go to sleep","good night"],
+  "cancel":["cancel","never mind"]
+}

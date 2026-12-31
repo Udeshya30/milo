@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {AppState, Linking, Pressable, Text, PermissionsAndroid, StatusBar, View, ToastAndroid} from 'react-native';
+import {AppState, BackHandler, Linking, Pressable, Text, PermissionsAndroid, StatusBar, View, ToastAndroid} from 'react-native';
 import {registerRootComponent} from 'expo';
 import {Asset} from 'expo-asset';
 import {File} from 'expo-file-system';
@@ -8,6 +8,9 @@ import * as NavigationBar from 'expo-navigation-bar';
 import * as Orientation from 'expo-screen-orientation';
 import {WebView} from 'react-native-webview';
 import NativeFeed from './PreviewFeed';
+import ConfigurationPassword from './ConfigurationPassword';
+import TelegramAlerts from './TelegramAlerts';
+import {music} from './Music';
 import {microphone} from './Microphone';
 import modules from './generated/modules';
 import scene from "./generated/scene";
@@ -26,11 +29,29 @@ const camera=PermissionsAndroid.PERMISSIONS.CAMERA;
 function Milo(){
   useKeepAwake();
   const web=useRef(null);
+  const alerts=useRef(null),photoCamera=useRef(null);
+  const password=useRef(null),unlocked=useRef(false);
+  const [configuring,setConfiguring]=useState(false);
+  function lockConfiguration(){
+    unlocked.current=false;
+    setConfiguring(false);
+    password.current?.cancel();
+    alerts.current?.hide();
+    web.current?.injectJavaScript('window.setConfiguration?.(false);true;');
+  }
+  function unlockConfiguration(){
+    if(!active.current) return;
+    unlocked.current=true;
+    setConfiguring(true);
+    web.current?.injectJavaScript('window.setConfiguration(true);true;');
+  }
+  const [videoMode,setVideoMode]=useState(false);
   const cameraInterval=useRef(100);
   const [native,setNative]=useState(null);
   const active=useRef(AppState.currentState!=='background');
-  const mic=useRef(null);
-  if(!mic.current) mic.current=microphone(web,active,cameraInterval);
+  const player=useRef(null);
+  const mic=useRef(null),live=useRef(false);
+  if(!mic.current) mic.current=microphone(web,active,cameraInterval,live);
   const ready=useRef(false);
   const allowed=useRef(false);
   function syncCamera(){
@@ -74,17 +95,23 @@ function Milo(){
   }
 
   useEffect(()=>{
+    player.current=music(web,active);
     Orientation.lockAsync(Orientation.OrientationLock.LANDSCAPE).catch(console.warn);
     const change=AppState.addEventListener('change',state=>{
       active.current=state==='active';
       if(active.current) checkCamera(false);
-      else{mic.current.background();syncCamera()}
+      else{lockConfiguration();alerts.current?.disarm();player.current.pause();mic.current.background();syncCamera()}
     });
     if(active.current) checkCamera(false);
     const hide=()=>NavigationBar.setVisibilityAsync('hidden').catch(console.warn);
+    const back=BackHandler.addEventListener('hardwareBackPress',()=>{
+      if(!unlocked.current) return false;
+      lockConfiguration();
+      return true;
+    });
     const focus=AppState.addEventListener('focus',hide);
     hide();
-    return ()=>{change.remove();focus.remove();mic.current.background()};
+    return ()=>{player.current.dispose();change.remove();focus.remove();back.remove();mic.current.background()};
   },[]);
 
 
@@ -127,6 +154,15 @@ function Milo(){
       }finally{
         send('window.finishHands()');
       }
+      try{
+        const asset=await Asset.fromModule(require('./generated/person.milodata')).downloadAsync();
+        const bytes=await new File(asset.localUri).base64();
+        for(let j=0;j<bytes.length;j+=131072){
+          if(web.current!==view) return;
+          send(`window.personParts.push('${bytes.slice(j,j+131072)}')`);
+          await new Promise(resolve=>setTimeout(resolve,16));
+        }
+      }finally{send('window.finishPeople()')}
     } catch(error){
       send("modelLine.textContent='Model unavailable'");
       console.warn(error);
@@ -137,10 +173,12 @@ function Milo(){
   const denied=access==='denied' || blocked;
   return <View style={{flex:1,backgroundColor:'black'}}>
     <StatusBar hidden/>
-    {native && <NativeFeed key={native.id} request={native} web={web} cameraInterval={cameraInterval}/>}
+    {native && <NativeFeed key={native.id+":"+videoMode} videoMode={videoMode} photoCamera={photoCamera} request={native} web={web} cameraInterval={cameraInterval}/>}
     <WebView ref={web} source={source} style={{backgroundColor:'black'}}
       onLoad={()=>{
-        console.info('[Milo] camera page loaded');
+        console.info('[Milo] configuration locked · camera page loaded');
+        lockConfiguration();
+        alerts.current?.disarm();
         mic.current.reset();
         cameraInterval.current=100;
         ready.current=true;
@@ -149,6 +187,27 @@ function Milo(){
         if(!busy.current && active.current) mic.current.foreground();
       }}
       onMessage={({nativeEvent:{data}})=>{
+        if(data.startsWith('live:')) return alerts.current?.liveSignal(data.slice(5));
+        if(data==='config:lock') return lockConfiguration();
+        if(data==='config:request'){
+          if(active.current && !unlocked.current) password.current?.request();
+          return;
+        }
+        if(data==='config:change'){
+          if(active.current && unlocked.current) password.current?.request(true);
+          return;
+        }
+        if(data==='alerts:open'){
+          if(active.current && unlocked.current) alerts.current?.open();
+          return;
+        }
+        if(!unlocked.current && ['mic:settings','mic:toggle','music:choose'].includes(data)) return;
+        if(data==='alerts:stop') return alerts.current?.disarm();
+        if(data.startsWith('alerts:')){
+          if(allowed.current && active.current) alerts.current?.receive(data);
+          return;
+        }
+        if(data.startsWith('music:')) return player.current?.command(data.slice(6));
         if(data.startsWith('mic:')){
           mic.current.message(data.slice(4));
           return;
@@ -169,7 +228,9 @@ function Milo(){
       }}
       originWhitelist={['*']} onShouldStartLoadWithRequest={({url})=>url===source.baseUrl || url==='about:blank'}
       mediaPlaybackRequiresUserAction={false} overScrollMode="never" scrollEnabled={false}/>
-    {denied && <View style={{position:'absolute',bottom:14,left:12,right:'26%',alignItems:'center'}}>
+    <TelegramAlerts liveMic={live} setVideoMode={setVideoMode} bridge={alerts} web={web} active={active} camera={photoCamera}/>
+    <ConfigurationPassword control={password} active={active} onUnlock={unlockConfiguration}/>
+    {denied && configuring && <View style={{position:'absolute',bottom:14,left:12,right:'41%',alignItems:'center'}}>
       <Pressable accessibilityRole="button" style={{backgroundColor:'#62f1cf',padding:14,borderRadius:24}}
         onPress={()=>blocked?Linking.openSettings().catch(console.warn):checkCamera(true)}>
         <Text style={{color:'#081626',fontWeight:'bold'}}>{blocked?'Open settings → Permissions → Camera':'Allow camera'}</Text>
