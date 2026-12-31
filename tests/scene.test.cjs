@@ -187,6 +187,25 @@ test('camera, model, gaze and touch',async t=>{
   await page.addInitScript(()=>{window.messages=[];window.ReactNativeWebView={postMessage:m=>messages.push(m)}});
   await page.route('https://milo.invalid/',route=>route.fulfill({contentType:'text/html',body:html}));
   await page.goto('https://milo.invalid/');
+  assert.ok(await page.evaluate(()=>{
+    const prefs={clock:true,date:true,battery:true,weather:true,reactions:true};
+    const reading={temperature:29,sky:'Sun',day:true,mood:'Sun',at:Date.now()};
+    displayWeather({prefs,place:'Device location',reading:null,weatherState:'permission',results:[]});
+    const hint=!stat('sky').hidden && stat('degrees').textContent==='Allow location';
+    displayWeather({prefs,reading,results:[]});
+    const visible=['clockTime','clockDate','sky'].every(id=>{
+      const box=stat(id).getBoundingClientRect();
+      return box.width>0 && box.left>0 && box.right<innerWidth/2;
+    });
+    const correct=stat('degrees').textContent==='29°C' && !stat('percent') && hint;
+    target.idle=true;
+    const glance=weatherPose({smile:0,lean:0},6000).weatherLook;
+    target.idle=false;
+    displayWeather({prefs:{clock:false,date:false,weather:false,battery:false,reactions:false},results:[]});
+    const hidden=['clockTime','clockDate','sky'].every(id=>!stat(id).offsetWidth);
+    displayWeather({prefs,results:[]});
+    return visible && correct && glance===1 && hidden;
+  }));
   const film=await page.evaluate(()=>{
     const sheet=document.createElement('canvas');
     sheet.width=960;sheet.height=400;
@@ -272,17 +291,47 @@ test('camera, model, gaze and touch',async t=>{
     await page.evaluate(([i,bytes])=>parts[i].push(bytes),[i,bytes]);
   }
   await page.evaluate(bytes=>{personParts.push(bytes);finishPeople()},fs.readFileSync('generated/person.milodata','base64'));
+  const fallback=!!process.env.MILO_TEST_FALLBACK;
   await page.evaluate(bytes=>{
     handParts.push(bytes);
     finishHands();
-  },fs.readFileSync('generated/hand.milodata','base64'));
-  await page.evaluate(()=>{
-    window.ReactNativeWebView={postMessage:m=>messages.push(m)};
+  },fallback?'broken':fs.readFileSync('generated/gesture.milodata','base64'));
+  await page.evaluate(backup=>{
+    window.ReactNativeWebView={postMessage:m=>{
+      messages.push(m);
+      if(backup && m==='model:handFallback'){
+        fallbackParts.push(backup);
+        finishFallback();
+      }
+    }};
     return loadModel();
-  });
+  },fallback?fs.readFileSync('generated/hand.milodata','base64'):null);
   await page.waitForTimeout(600);
   assert.ok(await page.evaluate(()=>messages.includes('[Milo] background inference ready')));
   assert.ok(await page.evaluate(()=>messages.includes('[Milo] hand model ready')));
+  assert.deepEqual(await page.evaluate(()=>[handDetector?.trained,handStatus]),
+    fallback?[false,'Landmark rules']:[true,'Gesture AI']);
+  if(process.env.VICTORY_FIXTURE && !fallback){
+    await page.evaluate(async bytes=>{
+      const photo=new Image();
+      photo.src='data:image/jpeg;base64,'+bytes;
+      await photo.decode();
+      const frame=document.createElement('canvas');
+      frame.width=320;frame.height=240;
+      frame.getContext('2d').drawImage(photo,46,0,228,240);
+      window.originalHandDetect=handDetector.detectForVideo;
+      handDetector.detectForVideo=(_,t)=>originalHandDetect(frame,t);
+    },fs.readFileSync(process.env.VICTORY_FIXTURE,'base64'));
+    await page.waitForFunction(()=>{
+      const result=handDetector.detectForVideo(canvas,performance.now());
+      return result?.signs?.[0]?.categoryName==='Victory' && result.signs[0].score>=.65;
+    },null,{timeout:5000});
+    console.info('Victory model score',await page.evaluate(()=>{
+      const score=handDetector.detectForVideo(canvas,performance.now()).signs[0].score;
+      handDetector.detectForVideo=originalHandDetect;
+      return score;
+    }));
+  }
   assert.ok(await page.evaluate(()=>personReady));
   await page.evaluate(()=>bodyVisible(canvas,performance.now()));
   await page.waitForFunction(()=>!personBusy);
@@ -346,6 +395,110 @@ test('camera, model, gaze and touch',async t=>{
       return [pose.side,pose.wink,pose.close];
     }),[side,1,0]);
   }
+  for(const kind of ['Owner','Friend','Visitor']){
+    await page.click('#greetingPreviews button:text-is("'+kind+'")');
+    assert.ok(await page.evaluate(kind=>{
+      const pose=reactionPose(reaction.start+(kind==='Friend'?550:1100));
+      paintEyes(c,canvas.width,canvas.height,x,y,weights,0,0,pose);
+      return reaction.kind===kind && (pose.heart || pose.wink || pose.curious);
+    },kind));
+  }
+  // Exercise both the preview and the full-screen render after closing the panel.
+  await page.click('#greetingPreviews button:text-is("Owner")');
+  assert.ok(await page.evaluate(()=>{
+    const start=reaction.start;
+    const hasHearts=elapsed=>{
+      const pose=reactionPose(start+elapsed);
+      paintEyes(c,canvas.width,canvas.height,1,1,{sad:1,happy:0,grumpy:0,surprise:0},1,0,pose);
+      const r=Math.min(canvas.width*.166,canvas.height*.31);
+      return [-1,1].every(side=>{
+        const size=Math.floor(r*.8);
+        const pixels=c.getImageData(canvas.width/2+side*r*1.44-size/2,
+          canvas.height/2-size/2,size,size).data;
+        let pink=0;
+        for(let i=0;i<pixels.length;i+=4){
+          if(pixels[i]>190 && pixels[i+1]<155 && pixels[i+2]>45) pink++;
+        }
+        return pink>size*size*.45;
+      });
+    };
+    const preview=hasHearts(250);
+    setConfiguration(false);
+    const fullScreen=hasHearts(1100) && hasHearts(4500);
+    setConfiguration(true);
+    return preview && fullScreen && !reactionPose(start+5500);
+  }));
+  assert.ok(await page.evaluate(()=>{
+    loadGreetings({},'');
+    greetingSlots.querySelector('button').click();
+    const sample=document.createElement('canvas');
+    sample.width=sample.height=128;
+    const ctx=sample.getContext('2d');
+    ctx.fillStyle='white';ctx.fillRect(0,0,64,128);
+    const points={33:{x:.25,y:.4},263:{x:.75,y:.4},1:{x:.5,y:.6}};
+    const now=performance.now();
+    for(let i=0;i<3;i++) greetFace(sample,{faceLandmarks:[points]},now+i*400);
+    const msg=messages.find(m=>m.startsWith('greetings:'));
+    if(!msg) return false;
+    const {slot,value}=JSON.parse(msg.slice(10));
+    loadGreetings({[slot]:value},'');
+    const saved=greetingEnabled && slot==='Owner' && greetingProfiles.Owner.length===3;
+    greetFace(sample,null,now+900);
+    const missing=matchFeedback.textContent.includes('No face');
+    for(let i=0;i<3;i++) greetFace(sample,{faceLandmarks:[points]},now+4000+i*400);
+    const inside=matchFeedback.textContent.includes('Owner · 3/3 matched') && reaction?.kind==='Owner';
+    reaction=null;
+    greetingSlots.querySelector('button').click();
+    setConfiguration(false);
+    const cancelled=!greetingCapture;
+    for(let i=0;i<3;i++) greetFace(sample,{faceLandmarks:[points]},now+3000+i*400);
+    const automatic=reaction?.kind==='Owner' && reactionPose(reaction.start+1000).heart===1;
+    reaction=null;
+    setConfiguration(true);
+    loadGreetings({},'');
+    return saved && missing && inside && cancelled && automatic && !greetingEnabled;
+  }));
+  await page.evaluate(()=>loadPersonality(null,false));
+  for(const [name,key,time] of [['Thumbs up','joy',500],['Thumbs down','pout',500],
+      ['Peace','wink',500],['Hand heart','heart',1200]]){
+    await page.click('#handPreviews button:text-is("'+name+'")');
+    assert.ok(await page.evaluate(([name,key,time])=>{
+      const pose=reactionPose(reaction.start+time);
+      paintEyes(c,canvas.width,canvas.height,x,y,weights,0,0,pose);
+      return reaction.kind===name && pose[key]>.8;
+    },[name,key,time]));
+  }
+  assert.equal(await page.locator('#affectionScore').textContent(),'15');
+  assert.equal(await page.evaluate(()=>messages.some(m=>m.startsWith('memory:'))),false);
+  await page.click('#chargePreview');
+  assert.deepEqual(await page.evaluate(()=>{
+    const start=reaction.start;
+    const first=reactionPose(start+500),second=reactionPose(start+970);
+    const sparkle=reactionPose(start+1400);
+    return [reaction.kind,first.close,first.lift>.2,second.lift>.14,sparkle.bolt,
+      sparkle.close,!reactionPose(start+2700)];
+  }),['Charge',1,true,true,1,0,true]);
+  for(const [button,key] of [['unplug','pout'],['low','tired'],['full','star']]){
+    await page.click('#'+button+'Preview');
+    assert.ok(await page.evaluate(key=>{
+      const pose=reactionPose(reaction.start+1200);
+      paintEyes(c,canvas.width,canvas.height,x,y,weights,0,0,pose);
+      return pose[key]>.6 && !reactionPose(reaction.start+5000);
+    },key));
+  }
+  for(const [name,key,opacity] of [['Morning','stretch',1],['Afternoon','wink',1],
+      ['Evening','lean',.9],['Night','tired',.62]]){
+    await page.click('#dayPreviews button:text-is("'+name+'")');
+    assert.ok(await page.evaluate(([name,key,opacity])=>{
+      const start=reaction.start;
+      updateDaytime(start);
+      const selected=reaction.previewPeriod===name && Number(canvas.style.opacity)===opacity;
+      const pose=reactionPose(start+1000);
+      const ended=!reactionPose(start+6001);
+      updateDaytime(start);
+      return selected && pose[key]>0 && ended && displayPeriod===localPeriod;
+    },[name,key,opacity]));
+  }
   await page.click('#shh');
   assert.ok(await page.evaluate(()=>reaction.kind==='Shh' &&
     [595,1230,1850].every(t=>reactionPose(reaction.start+t).lift<-.25) &&
@@ -371,6 +524,14 @@ test('camera, model, gaze and touch',async t=>{
   assert.ok(await page.evaluate(()=>!!detector && !mirrored && messages.some(m=>m.includes('native back'))));
   await page.click('text=Switch camera');
   assert.ok(await page.evaluate(()=>!mirrored && messages.includes('[Milo] release native') && messages.some(m=>m.includes('native front'))));
+  assert.ok(await page.evaluate(()=>{
+    const bytes=new Uint8Array(320*240*3);
+    bytes.fill(255);
+    previewFrame(cameraSession,btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
+    return trackingWidth===320 && pen.getImageData(5,5,1,1).data[0]===255;
+  }));
+  await page.click('#quality [data-width="192"]');
+  assert.equal(await page.evaluate(()=>trackingWidth),192);
   // Exercise live RGBA transport with a synthetic red-left, blue-right frame.
   await page.evaluate(()=>{
     const bytes=new Uint8Array(192*144*4);
@@ -502,6 +663,80 @@ test('camera, model, gaze and touch',async t=>{
   assert.equal(await page.evaluate(()=>{pauseKeyword();return micOn}),false);
   assert.equal(await page.locator('#sound').count(),0);
   assert.doesNotMatch(html,/new Audio\(|data:audio|soundClips/);
+  await page.evaluate(()=>{setConfiguration(false);reaction=null;rest.asleep=rest.standby=true});
+  await page.mouse.move(270,110);
+  await page.mouse.down();
+  await page.mouse.move(310,110);
+  await page.waitForTimeout(290);
+  await page.mouse.move(420,115);
+  await page.mouse.up();
+  assert.deepEqual(await page.evaluate(()=>[reaction?.kind,rest.asleep,rest.standby]),['Pet',false,false]);
+  await page.mouse.move(360,340);
+  await page.mouse.down();
+  for(const x of [455,360,455]) await page.mouse.move(x,340);
+  await page.mouse.up();
+  assert.equal(await page.evaluate(()=>reaction?.kind),'Tickle');
+  for(let i=0;i<3;i++) await page.mouse.click(250,275);
+  assert.equal(await page.evaluate(()=>reaction?.kind),'Poke');
+  assert.ok(await page.evaluate(()=>!reactionPose(reaction.last+2000)));
+  assert.ok(await page.evaluate(()=>{
+    setConfiguration(true);
+    return Number(document.getElementById('affectionScore').textContent)>=24 &&
+      messages.filter(m=>m.startsWith('memory:')).length===3;
+  }));
+  await page.click('#resetMemory');
+  assert.ok(await page.evaluate(()=>!messages.includes('memory:reset')));
+  await page.click('#resetMemory');
+  assert.ok(await page.evaluate(()=>{
+    if(!messages.includes('memory:reset')) return false;
+    memoryResult(true,true);
+    const reset=feelings.affection===15 && moodTitle.textContent==='Calm';
+    setConfiguration(false);
+    return reset;
+  }));
+  for(const [i,name] of ['ort','ortLoader','ortWasm','sface'].entries()){
+    await page.evaluate(([i,bytes])=>identityChunks[i].push(bytes),
+      [i,fs.readFileSync('generated/'+name+'.milodata','base64')]);
+  }
+  await page.evaluate(()=>startIdentity());
+  await page.waitForFunction(()=>sfaceReady || !sface,null,{timeout:30000});
+  assert.ok(await page.evaluate(()=>sfaceReady),await page.locator('#recognitionLine').textContent());
+  if(process.env.SFACE_FIXTURE){
+    await page.evaluate(async bytes=>{
+      const image=new Image();
+      image.src='data:image/jpeg;base64,'+bytes;
+      await image.decode();
+      window.testFace=document.createElement('canvas');
+      testFace.width=320;testFace.height=240;
+      const width=320,height=width*image.height/image.width;
+      testFace.getContext('2d').drawImage(image,0,0,width,height);
+      setConfiguration(true);
+      enabled=true;trackingWidth=320;manualUntil=0;reaction=null;searchStart=-Infinity;
+      loadGreetings({},'');
+      messages.length=0;
+      startGreetingCapture('Owner');
+      window.testSamples=setInterval(()=>detector.detectForVideo(testFace,performance.now()),175);
+    },fs.readFileSync(process.env.SFACE_FIXTURE,'base64'));
+    await page.waitForFunction(()=>messages.some(m=>m.startsWith('greetings:')) || !greetingCapture,null,{timeout:22000});
+    assert.ok(await page.evaluate(()=>{
+      const msg=messages.find(m=>m.startsWith('greetings:'));
+      if(!msg) return false;
+      const {value}=JSON.parse(msg.slice(10));
+      loadGreetings({Owner:value},'');
+      const ctx=testFace.getContext('2d');
+      ctx.fillStyle='rgba(30,30,30,.16)';
+      ctx.fillRect(0,0,320,240);
+      return value.length===1537;
+    }),await page.locator('#matchFeedback').textContent());
+    await page.waitForFunction(()=>reaction?.kind==='Owner',null,{timeout:8000});
+    console.info('SFace test portrait',await page.locator('#recognitionLine').textContent());
+    await page.evaluate(()=>{
+      clearInterval(testSamples);
+      enabled=false;
+      loadGreetings({},'');
+      setConfiguration(false);
+    });
+  }
   assert.deepEqual(errors,[]);
   if(process.env.PREVIEW){
     await page.evaluate(()=>{manualUntil=until=Infinity;target={x:.16,y:0,mood:'neutral'};blinkAt=Infinity});

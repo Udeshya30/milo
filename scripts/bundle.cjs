@@ -3,12 +3,18 @@ const root = 'node_modules/@mediapipe/tasks-vision/';
 fs.mkdirSync('generated', {recursive:true});
 fs.copyFileSync(root+'wasm/vision_wasm_internal.wasm','generated/runtime.milodata');
 fs.copyFileSync('face_landmarker.task','generated/face.milodata');
+fs.copyFileSync('gesture_recognizer.task','generated/gesture.milodata');
 fs.copyFileSync('hand_landmarker.task','generated/hand.milodata');
 fs.copyFileSync('person.tflite','generated/person.milodata');
+const ort='node_modules/onnxruntime-web/dist/';
+for(const [name,file] of Object.entries({
+  ort:ort+'ort.wasm.min.mjs',ortLoader:ort+'ort-wasm-simd-threaded.mjs',
+  ortWasm:ort+'ort-wasm-simd-threaded.wasm',sface:'sface-int8.onnx'
+})) fs.copyFileSync(file,'generated/'+name+'.milodata');
 const code = ['vision_bundle.mjs','wasm/vision_wasm_internal.js'].map(file =>
   fs.readFileSync(root+file,'base64'));
 fs.writeFileSync('generated/modules.js','export default '+JSON.stringify(code)+';\n');
-const scene = ['eyes','attention','gestures','sleep','debug','familiar','personWorker','alerts','live','voice','faceWorker','tracking','main'].map(file=>fs.readFileSync('scene/'+file+'.js','utf8')).join('\n');
+const scene = ['eyes','attention','touch','gestures','sleep','daytime','debug','display','personality','familiar','sfaceWorker','sface','greetings','personWorker','alerts','live','voice','faceWorker','tracking','main'].map(file=>fs.readFileSync('scene/'+file+'.js','utf8')).join('\n');
 fs.writeFileSync('generated/scene.js','export default '+JSON.stringify(scene)+';\n');
 
 // Package the offline keyword worker without runtime code generation.

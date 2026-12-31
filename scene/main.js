@@ -1,4 +1,5 @@
 const canvas=document.querySelector('canvas');
+canvas.style.transition='opacity 850ms ease';
 const c=canvas.getContext('2d',{alpha:false});
 function resize(){
   const scale=Math.min(devicePixelRatio,2,1800/innerWidth);
@@ -34,6 +35,7 @@ canvas.onpointerdown=e=>{
   wake(performance.now());
   searchStart=-Infinity;
   down=e;
+  touchReader.start(e.clientX,e.clientY,e.timeStamp);
   canvas.setPointerCapture(e.pointerId);
   holdTimer=setTimeout(()=>{
     down=null;
@@ -46,19 +48,29 @@ canvas.onpointermove=e=>{
   clearTimeout(holdTimer);
   touching=true;
   pointAt(e);
+  const kind=touchReader.move(e.clientX,e.clientY,e.timeStamp,canvas.clientHeight);
+  if(kind) touchReaction(kind,performance.now());
 };
 canvas.onpointerup=e=>{
   if(!down || e.pointerId!==down.pointerId) return;
   clearTimeout(holdTimer);
   if(!touching){
     pointAt(e);
-    demo=(demo+1)%moods.length; target.mood=moods[demo];
+    if(touchReader.tap(e.clientX,e.clientY,e.timeStamp,canvas.clientHeight)){
+      target.mood='neutral';
+      touchReaction('Poke',performance.now());
+    }else{
+      demo=(demo+1)%moods.length; target.mood=moods[demo];
+    }
   }
   down=null;
   touching=false;
   until=manualUntil=performance.now()+2300;
 };
-canvas.onpointercancel=()=>{clearTimeout(holdTimer);down=null;touching=false};
+canvas.onpointercancel=canvas.onlostpointercapture=e=>{
+  if(down?.pointerId!==e.pointerId) return;
+  clearTimeout(holdTimer);down=null;touching=false;
+};
 let x=0,y=0,last=0,blinkAt=performance.now()+2400,glancing=false;
 const weights={happy:0,sad:0,surprise:0,grumpy:0};
 let fpsStart,fpsCount=0,drawTimer,drawRequest;
@@ -69,6 +81,7 @@ function resumeDrawing(){
 }
 function frame(now){
   const dt=Math.min(64,now-last);
+  if(!panel.hidden) measureDrawing(now);
   if(detector && fpsCount<100){
     if(!fpsCount) fpsStart=now;
     if(++fpsCount===100) report('[Milo] animation '+Math.round(99000/(now-fpsStart))+' fps');
@@ -90,7 +103,13 @@ function frame(now){
   for(const key in weights) weights[key]+=((target.mood===key?1:0)-weights[key])*(1-Math.exp(-dt/210));
   const blink=blinks ? lidCycle(now-blinkAt,95,55,155) : 0;
   if(now>=blinkAt+305) blinkAt=now+3200+Math.random()*3500;
-  const pose=reactionPose(now) || restPose(now);
+  if(now>=nextMoodRead){
+    refreshMood();
+    nextMoodRead=now+2000;
+  }
+  const primary=reactionPose(now) || restPose(now) || batteryIdle(now,dt,blink);
+  updateDaytime(now);
+  const pose=primary || weatherPose(expressMood(daytimeIdle(now,blink),now),now);
   paintEyes(c,canvas.width,canvas.height,x,y,weights,blink,panel.hidden?now:0,pose);
   if(rest.asleep || now-rest.woke<170) drawSleep(c,canvas.width,canvas.height,now);
   if(rest.standby){

@@ -46,3 +46,15 @@ test('invalid secure storage does not restore the default',async()=>{
   await store.setItemAsync(null,'{}');
   await assert.rejects(verify('unlock','test'),/Invalid lock record/);
 });
+
+test('only development opens directly on an active long press',()=>{
+  const source=require('node:fs').readFileSync('index.js','utf8');
+  const handler=source.split("if(data==='config:request'){")[1].split("if(data==='config:change')")[0];
+  const request=new Function('__DEV__','active','unlocked','unlockConfiguration','password',
+    "if(true){"+handler);
+  const calls=[];
+  const run=(dev,active=true)=>request(dev,{current:active},{current:false},
+    ()=>calls.push('open'),{current:{request:()=>calls.push('password')}});
+  run(true,false);run(true);run(false);
+  assert.deepEqual(calls,['open','password']);
+});

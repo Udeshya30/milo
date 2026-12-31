@@ -17,7 +17,7 @@ function Button({label,press,disabled}){
     <Text style={{fontWeight:'700',color:'#83f1d7',textAlign:'center'}}>{label}</Text>
   </Pressable>;
 }
-export default function TelegramAlerts({bridge,web,active,camera,setVideoMode,liveMic}){
+export default function TelegramAlerts({bridge,web,active,camera,setVideoMode,liveMic,showPower}){
   const [visible,show]=useState(false);
   const [account,setAccount]=useState(null);
   const [token,setToken]=useState('');
@@ -372,7 +372,7 @@ export default function TelegramAlerts({bridge,web,active,camera,setVideoMode,li
   const close=()=>{clearTimeout(enrolling.current);enrolling.current=null;show(false);if(!busy){setToken('');setPair(null)}};
   return <>
     {(!!sharing || liveLabel==='LIVE' || liveLabel==='Live connecting') && <Pressable accessibilityRole="button" accessibilityLabel="Stop sharing" onPress={disarm}
-      hitSlop={10} style={{position:'absolute',left:12,top:10,backgroundColor:'#230f12',padding:8,borderRadius:16}}>
+      hitSlop={10} style={{position:'absolute',left:showPower?52:12,top:10,backgroundColor:'#230f12',padding:8,borderRadius:16}}>
       <Text style={{color:'#ff938d',fontWeight:'600'}}>● {liveLabel.startsWith('Live connecting')||liveLabel==='LIVE'?'Live':sharing} · Stop</Text>
     </Pressable>}
     <Modal visible={visible} transparent onRequestClose={close} supportedOrientations={['landscape']}>

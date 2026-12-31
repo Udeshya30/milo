@@ -2,14 +2,13 @@ import React,{useEffect,useRef,useState} from 'react';
 import {PixelRatio} from 'react-native';
 import {GLView} from 'expo-gl';
 import {CameraView} from 'expo-camera';
-import {fromByteArray} from 'base64-js';
+import {rgbEncoder} from './previewPixels';
 import NativeFeed from './NativeFeed';
 
 // Expo GL writes its camera texture at the native view's physical size.
-const width=192,height=144;
-const surface={position:'absolute',width:width/PixelRatio.get(),height:height/PixelRatio.get()};
-
 export default function PreviewFeed({request,web,cameraInterval,photoCamera,videoMode}){
+  const width=request.width,height=width*3/4;
+  const surface={position:'absolute',width:width/PixelRatio.get(),height:height/PixelRatio.get()};
   const [fallback,setFallback]=useState(false);
   const camera=photoCamera,view=useRef(null),context=useRef(null);
   const ready=useRef(false),started=useRef(false);
@@ -41,7 +40,8 @@ export default function PreviewFeed({request,web,cameraInterval,photoCamera,vide
       if(!alive.current) return;
       const buffer=gl.createFramebuffer();
       const pixels=new Uint8Array(width*height*4);
-      let stale=0,count=0;
+      const encode=rgbEncoder(width*height);
+      let stale=0,count=0,reading=0,encoding=0;
       function sample(){
         if(!alive.current || !texture.current) return;
         const start=Date.now();
@@ -59,8 +59,12 @@ export default function PreviewFeed({request,web,cameraInterval,photoCamera,vide
             if(++stale>24) return recover();
           }else{
             stale=0;
-            web.current?.injectJavaScript('window.previewFrame('+request.id+',"'+fromByteArray(pixels)+'");true;');
-            if(++count===12) console.info('[Milo] live preview read ms',Date.now()-start);
+            const read=Date.now();
+            const bytes=encode(pixels);
+            web.current?.injectJavaScript('window.previewFrame('+request.id+',"'+bytes+'");true;');
+            reading+=read-start;
+            encoding+=Date.now()-read;
+            if(++count===30) console.info('[Milo] preview',width,'read ms',Math.round(reading/count),'send ms',Math.round(encoding/count));
           }
           timer.current=setTimeout(sample,Math.max(24,cameraInterval.current-(Date.now()-start)));
         }catch{recover()}

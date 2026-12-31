@@ -62,3 +62,16 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
 LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
 OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
 OF THE POSSIBILITY OF SUCH DAMAGE.
+
+gesture_recognizer.task — Google MediaPipe Gesture Recognizer, float16 v1
+https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task
+SHA-256 97952348cf6a6a4915c2ea1496b4b37ebabc50cbbf80571435643c455f2b0482
+
+sface-int8.onnx — OpenCV Zoo face_recognition_sface_2021dec_int8.onnx
+https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface
+SHA-256 2b0e941e6f16cc048c20aee0c8e31f569118f65d702914540f7bfdc14048d78a
+Apache License 2.0, see licenses/SFace.txt
+
+ONNX Runtime Web 1.22.0 — Copyright (c) Microsoft Corporation
+https://github.com/microsoft/onnxruntime/tree/v1.22.0
+MIT License, see licenses/ONNXRuntime.txt
