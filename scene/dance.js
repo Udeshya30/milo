@@ -36,6 +36,7 @@ function playbackChanged(now,wasPlaying){
     dance.anchor=null;
     dance.attentionUntil=-Infinity;
   }else if(!wasPlaying){
+    stopCue();
     wake(now);
     // Allow a camera sample and let the mic adapt to the speakers.
     dance.attentionUntil=now+450;

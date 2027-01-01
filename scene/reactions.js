@@ -51,10 +51,10 @@ function stopCue(){
 }
 function playCue(name,direct=false){
   const now=performance.now();
-  if(!cuePrefs.on || !cueDuration[name] || document.hidden || listening ||
+  if(playbackActive(now) || !cuePrefs.on || !cueDuration[name] || document.hidden || listening ||
       (!direct && (now<echoUntil || frozen))) return;
   if(cueAudio) cueAudio.pause();
-  const volume=cuePrefs.volume/100*(playbackActive(now) ? .75 : 1);
+  const volume=cuePrefs.volume/100;
   // Gate recognition during the clip and a short tail for room echo.
   echoUntil=now+cueDuration[name]+220;
   if(keywordReady) keywordWorker?.postMessage('reset');

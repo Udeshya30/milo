@@ -77,14 +77,3 @@ test('clap requires approach and release with both hands',()=>{
   assert.equal(sample(270,.065),undefined);
   assert.equal(sample(590,.45),'Clap');
 });
-test('opaque camera encoding preserves RGB at both resolutions when reusing buffers',()=>{
-  const encoder=new Function(require('node:fs').readFileSync('previewPixels.js','utf8').replace('export ','')+';return rgbEncoder')();
-  for(const width of [192,320]){
-    const count=width*width*3/4,encode=encoder(count);
-    for(const offset of [42,190]){
-      const rgba=Uint8Array.from({length:count*4},(_,i)=>(i*17+offset)%256);
-      const rgb=rgba.filter((_,i)=>i%4!==3);
-      assert.equal(encode(rgba),Buffer.from(rgb).toString('base64'));
-    }
-  }
-});

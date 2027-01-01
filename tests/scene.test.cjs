@@ -387,6 +387,7 @@ test('camera, model, gaze and touch',async t=>{
   await page.click('#lifeControls summary');
   // Android should never let getUserMedia take the recorder's camera.
   assert.ok(await page.evaluate(async()=>{
+    recorderMode(true);
     await startCamera();
     const native=!!nativeHandler && messages.some(m=>m.startsWith('[Milo] native front '));
     stopCamera();
@@ -436,7 +437,6 @@ test('camera, model, gaze and touch',async t=>{
   for(const [i,bytes] of [...generated('modules'),...['face','runtime'].map(n=>fs.readFileSync('generated/'+n+'.milodata','base64'))].entries()){
     await page.evaluate(([i,bytes])=>parts[i].push(bytes),[i,bytes]);
   }
-  await page.evaluate(bytes=>{personParts.push(bytes);finishPeople()},fs.readFileSync('generated/person.milodata','base64'));
   const fallback=!!process.env.MILO_TEST_FALLBACK;
   await page.evaluate(bytes=>{
     handParts.push(bytes);
@@ -478,7 +478,11 @@ test('camera, model, gaze and touch',async t=>{
       return score;
     }));
   }
-  assert.ok(await page.evaluate(()=>personReady));
+  assert.equal(await page.evaluate(()=>personReady),false);
+  await page.evaluate(()=>bodyVisible(canvas,performance.now()));
+  assert.equal(await page.evaluate(()=>messages.filter(m=>m==='model:people').length),1);
+  await page.evaluate(bytes=>{personParts.push(bytes);finishPeople()},fs.readFileSync('generated/person.milodata','base64'));
+  await page.waitForFunction(()=>personReady);
   await page.evaluate(()=>bodyVisible(canvas,performance.now()));
   await page.waitForFunction(()=>!personBusy);
   assert.ok(await page.evaluate(()=>personReady));
@@ -661,33 +665,36 @@ test('camera, model, gaze and touch',async t=>{
   await page.evaluate(async ()=>{
     setConfiguration(true);
     window.ReactNativeWebView={postMessage:m=>messages.push(m)};
-    preferNative=true;
+    alertsArmed=true;
+    recorderMode(true);
+    if(!nativeHandler || !alertsArmed) throw Error('Lost monitoring during camera handoff');
+    alertsArmed=false;
     await startCamera('environment');
     const bytes=canvas.toDataURL('image/jpeg',.35).split(',')[1];
     nativeFrame(cameraSession-1,bytes);
-    nativeFrame(cameraSession,bytes);
+    nativeFrame(cameraSession,bytes,'test-token');
   });
-  await page.waitForFunction(()=>messages.includes('[Milo] preview ready'),null,{timeout:3000});
+  await page.waitForFunction(()=>messages.includes('frame:test-token'),null,{timeout:3000});
   assert.ok(await page.evaluate(()=>!!detector && !mirrored && messages.some(m=>m.includes('native back'))));
   await page.click('text=Switch camera');
   assert.ok(await page.evaluate(()=>!mirrored && messages.includes('[Milo] release native') && messages.some(m=>m.includes('native front'))));
   assert.ok(await page.evaluate(()=>{
-    const bytes=new Uint8Array(320*240*3);
-    bytes.fill(255);
-    previewFrame(cameraSession,btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')));
+    const input=document.createElement('canvas');
+    input.width=320;input.height=240;
+    const ctx=input.getContext('2d');
+    ctx.fillStyle='white';ctx.fillRect(0,0,320,240);
+    nativeHandler.draw(input);
     return trackingWidth===320 && pen.getImageData(5,5,1,1).data[0]===255;
   }));
   await page.click('#quality [data-width="192"]');
   assert.equal(await page.evaluate(()=>trackingWidth),192);
-  // Exercise live RGBA transport with a synthetic red-left, blue-right frame.
   await page.evaluate(()=>{
-    const bytes=new Uint8Array(192*144*4);
-    for(let i=0;i<bytes.length;i+=4){
-      bytes[i+3]=255;
-      bytes[i+((i/4)%192<96?0:2)]=255;
-    }
-    window.testFrame=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''));
-    previewFrame(cameraSession,testFrame);
+    window.testFrame=document.createElement('canvas');
+    testFrame.width=192;testFrame.height=144;
+    const ctx=testFrame.getContext('2d');
+    ctx.fillStyle='blue';ctx.fillRect(0,0,96,144);
+    ctx.fillStyle='red';ctx.fillRect(96,0,96,144);
+    nativeHandler.draw(testFrame);
   });
   assert.equal(await page.isVisible('text=Rotate'),true);
   assert.equal(await page.evaluate(()=>preview.height),360);
@@ -704,11 +711,11 @@ test('camera, model, gaze and touch',async t=>{
     }};
     reaction=null;manualUntil=0;
     rest.lastMotion=performance.now()-14500;
-    previewFrame(cameraSession,testFrame);
+    nativeHandler.draw(testFrame);
     const before=rest.asleep;
     rest.lastMotion=performance.now()-15010;
-    previewFrame(cameraSession,testFrame);
-    previewFrame(cameraSession,testFrame);
+    nativeHandler.draw(testFrame);
+    nativeHandler.draw(testFrame);
     rest.since=performance.now()-3000;
     return [before,rest.asleep,inferences,restPose(performance.now()).close];
   });
@@ -717,7 +724,7 @@ test('camera, model, gaze and touch',async t=>{
   if(process.env.SLEEP_SHOT) await page.screenshot({path:process.env.SLEEP_SHOT});
   assert.equal(await page.evaluate(()=>{
     rest.lastMotion=performance.now()-45001;
-    previewFrame(cameraSession,testFrame);
+    nativeHandler.draw(testFrame);
     return rest.standby && preview.hidden && inferences===1;
   }),true);
   await page.waitForTimeout(150);
@@ -726,13 +733,15 @@ test('camera, model, gaze and touch',async t=>{
   assert.equal(await page.evaluate(()=>last),stoppedAt);
   if(process.env.STANDBY_SHOT) await page.screenshot({path:process.env.STANDBY_SHOT});
   const wakeResult=await page.evaluate(()=>{
-    const bytes=Uint8Array.from(atob(testFrame),s=>s.charCodeAt(0));
-    for(let row=42;row<80;row++) bytes.fill(255,4*(row*192+145),4*(row*192+166));
-    const movement=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''));
-    previewFrame(cameraSession,movement);
+    const movement=document.createElement('canvas');
+    movement.width=192;movement.height=144;
+    const ctx=movement.getContext('2d');
+    ctx.drawImage(testFrame,0,0);
+    ctx.fillStyle='white';ctx.fillRect(26,42,21,38);
+    nativeHandler.draw(movement);
     const result=[rest.asleep,inferences,target.x<0,restPose(performance.now()+300).close];
     detector=savedDetector;
-    previewFrame(cameraSession,testFrame);
+    nativeHandler.draw(testFrame);
     return result;
   });
   assert.deepEqual(wakeResult,[false,2,true,0]);
@@ -745,7 +754,7 @@ test('camera, model, gaze and touch',async t=>{
     })};
     tabletMusic(true);
     dance.attentionUntil=-Infinity;
-    previewFrame(cameraSession,testFrame);
+    nativeHandler.draw(testFrame);
     const now=performance.now();
     const watching=dance.attentionUntil>now+2000 && !dancePose(now,50,0);
     tabletMusic(false);
@@ -755,10 +764,10 @@ test('camera, model, gaze and touch',async t=>{
   }));
   await page.waitForFunction(t=>last>t && !rest.standby && !preview.hidden,stoppedAt,{timeout:1500});
   await page.click('text=Flip L/R');
-  await page.evaluate(()=>previewFrame(cameraSession,testFrame));
+  await page.evaluate(()=>nativeHandler.draw(testFrame));
   assert.ok(await page.evaluate(()=>pen.getImageData(10,10,1,1).data[0]>200));
   await page.click('text=Rotate');
-  await page.evaluate(()=>previewFrame(cameraSession,testFrame));
+  await page.evaluate(()=>nativeHandler.draw(testFrame));
   assert.equal(await page.evaluate(()=>preview.height),640);
   await page.evaluate(()=>{stopCamera();setConfiguration(false)});
   // A non-speech transient must wake Milo before the keyword worker loads.
@@ -831,12 +840,26 @@ test('camera, model, gaze and touch',async t=>{
   await page.evaluate(()=>{if(listening)listenButton.click();callAt=-Infinity;callMilo()});
   await page.waitForFunction(()=>!rest.asleep && Number.isFinite(searchStart),null,{timeout:2500});
   assert.equal(await page.evaluate(()=>search(searchStart+400)&&target.x>.6&&search(searchStart+1200)&&target.x<-.6),true);
-  assert.equal(await page.evaluate(()=>{pauseKeyword();return micOn}),false);
+  assert.deepEqual(await page.evaluate(()=>{
+    pauseKeyword();
+    return [micOn,keywordReady,keywordWorker];
+  }),[false,false,null]);
+  await page.evaluate(()=>micStatus('Mic on'));
+  await page.waitForFunction(()=>keywordReady,null,{timeout:5000});
+  await page.evaluate(()=>pauseKeyword());
   assert.equal(await page.locator('#cueToggle').textContent(),'Voice on');
   await page.click('#voiceSamples summary');
   assert.equal(await page.locator('#voiceSamples button').count(),20);
   await page.click('#voiceSamples button:text-is("Angry")');
   await page.waitForFunction(()=>cueAudio?.src===cueURLs.get('grumpy') && cueAudio.currentTime>.02,null,{timeout:2500});
+  assert.ok(await page.evaluate(()=>{
+    const previous=cueAudio;
+    tabletMusic(true);
+    cuePreview.click();
+    const silent=previous.paused && !cueAudio && cuePrefs.on;
+    tabletMusic(false);
+    return silent;
+  }));
   await page.click('#voiceSamples button:text-is("Happy")');
   await page.waitForFunction(()=>cueAudio?.src===cueURLs.get('happy') && cueAudio.currentTime>.02,null,{timeout:2500});
   await page.click('#voiceSamples summary');

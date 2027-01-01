@@ -29,7 +29,7 @@ function mount(media,web){
   return {render,change(state){AppState.currentState=state;listener?.(state)},close(){cleanup?.()}};
 }
 
-test('media buttons appear on return, dispatch each command and survive pause and configuration',async()=>{
+test('media buttons appear on return, dispatch each command and hide on pause and return on playback',async()=>{
   let playing=false;
   const actions=[];
   const ui=mount({musicActive:async()=>playing,pressMediaKey:async action=>{
@@ -52,13 +52,16 @@ test('media buttons appear on return, dispatch each command and survive pause an
   assert.equal(playing,false);
   assert.equal(ui.render(true),null);
   await new Promise(resolve=>setTimeout(resolve,220));
-  assert.equal(buttons()[1].props.accessibilityLabel,'Play');
-  await buttons()[1].props.onPress();
+  assert.equal(ui.render(),null);
+  playing=true;
+  ui.change('active');
+  await Promise.resolve();
+  assert.equal(buttons()[1].props.accessibilityLabel,'Pause');
   await next.props.onPress();
   ui.change('background');
   await next.props.onPress();
   assert.equal(ui.render(),null);
-  assert.deepEqual(actions,['previous','toggle','toggle','next']);
+  assert.deepEqual(actions,['previous','toggle','next']);
   ui.close();
 });
 

@@ -57,7 +57,7 @@ export default function MediaControls({hidden,web}){
           const playing=!!(await media.musicActive());
           if(id!==generation || seq!==request) return;
           signal(playing);
-          set(old=>old.playing===playing?old:{...old,playing,visible:old.visible || playing});
+          set(old=>playing ? (old.playing?old:{...idle,playing:true,visible:true}) : idle);
           retry=setTimeout(check,playing?600:1200);
           if(playing && media.spotifyTitle){
             const title=await media.spotifyTitle().catch(()=>'');

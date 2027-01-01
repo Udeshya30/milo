@@ -1,4 +1,10 @@
-let keywordWorker,micOn=false,keywordReady=false;
+let keywordWorker,keywordURL,keywordBoot,micOn=false,keywordReady=false;
+function releaseKeyword(){
+  clearTimeout(keywordBoot);
+  keywordReady=false;
+  keywordWorker?.terminate();
+  keywordWorker=null;
+}
 const micButton=document.getElementById('mic');
 let searchStart=-Infinity,callAt=-Infinity;
 function callMilo(){
@@ -65,6 +71,7 @@ window.speechFailed=()=>{
 window.micStatus=label=>{
   micButton.textContent=label;
   micOn=label==='Mic on';
+  if(micOn && keywordURL && !keywordWorker) startKeyword();
   micButton.setAttribute('aria-pressed',String(micOn));
   meterStatus();
 };
@@ -74,22 +81,39 @@ window.pauseKeyword=()=>{
   window.micStatus('Mic paused');
   if(listening){finishListening();manualUntil=until=0;heardLine.textContent="Listening paused"}
 
-  keywordWorker?.postMessage('reset');
-
+  releaseKeyword();
 };
 window.loadKeyword=()=>{
-  keywordReady=false;
-  keywordWorker?.terminate();
-  const source=Uint8Array.from(atob(window.keywordParts.join('')),c=>c.charCodeAt(0));
+  const raw=atob(window.keywordParts.join(''));
   window.keywordParts=[];
-  const path=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
-  keywordWorker=new Worker(path);
-  URL.revokeObjectURL(path);
-  const failed=()=>{window.speechFailed();report('mic:error')};
-  const boot=setTimeout(failed,12000);
-  keywordWorker.onerror=()=>{clearTimeout(boot);failed()};
-  keywordWorker.onmessage=({data})=>{
-    if(data==='ready'){keywordReady=true;speechError=false;meterStatus();clearTimeout(boot);report('mic:ready')}
+  const source=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++) source[i]=raw.charCodeAt(i);
+  if(keywordURL) URL.revokeObjectURL(keywordURL);
+  keywordURL=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
+  startKeyword();
+};
+function startKeyword(){
+  releaseKeyword();
+  const worker=keywordWorker=new Worker(keywordURL);
+  const failed=()=>{
+    if(worker!==keywordWorker) return;
+    releaseKeyword();
+    window.speechFailed();
+    report('mic:error');
+  };
+  keywordBoot=setTimeout(failed,12000);
+  worker.onerror=failed;
+  worker.onmessage=({data})=>{
+    if(worker!==keywordWorker) return;
+    if(data==='ready'){
+      clearTimeout(keywordBoot);
+      keywordReady=true;
+      speechError=false;
+      if(nameSound.textContent==='Mee-lo') worker.postMessage('mee');
+      meterStatus();
+      report('mic:ready');
+      return;
+    }
     if(!micOn || document.hidden) return;
     if(data==='processing'){if(lastProcessed===-Infinity)report('[Milo] speech engine processing');lastProcessed=performance.now();return}
     if(data.partial){
@@ -99,7 +123,7 @@ window.loadKeyword=()=>{
     if(data==='wake') beginListening(true);
     if(listening && typeof data==='object') runCommand(data.action,data.phrase);
   };
-};
+}
 window.soundActivity=standout=>{
   if(performance.now()<echoUntil) return;
   lastSound=performance.now();

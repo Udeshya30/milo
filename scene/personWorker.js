@@ -64,9 +64,14 @@ function playbackBody(frame,now){
   const b=bodyBoxes[0];
   return {x:b.x+b.w*.5,y:b.y+b.h*.25,rx:b.w*.5,ry:b.h*.5};
 }
-let bodySurface,bodyContext;
-function bodyVisible(frame,now,regions=[],limit=Infinity){
-  if(personReady && !personBusy && now-lastBodyCheck>=550){
+let bodySurface,bodyContext,loadPeopleOnDemand,peopleRequested=false;
+function bodyVisible(frame,now,regions=[],limit=320){
+  if(!personReady){
+    peopleRequested=true;
+    loadPeopleOnDemand?.();
+    return false;
+  }
+  if(!personBusy && now-lastBodyCheck>=550){
     const surface=bodySurface??=document.createElement('canvas');
     const width=frame.videoWidth||frame.width,height=frame.videoHeight||frame.height;
     const scale=Math.min(1,limit/Math.max(width,height));

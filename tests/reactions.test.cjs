@@ -143,3 +143,33 @@ test('repeated pokes give one angry hum, then happiness has its own sound',()=>{
   animate(5700,{feeling:'happy'});
   assert.deepEqual(log,['cue:grumpy:0.65','cue:happy:0.65']);
 });
+
+test('device and local playback stop current cues, silence previews and restore the saved voice level',()=>{
+  const messages=[];
+  const document={hidden:false,createElement:()=>({}),getElementById:()=>({
+    style:{},setAttribute(){},querySelector(){return {append(){}}}
+  }),addEventListener(){}};
+  const read=name=>fs.readFileSync('scene/'+name+'.js','utf8');
+  const check=new Function('window','document','report','cueDuration',`
+    const performance={now:()=>100},panel={hidden:true},keywordReady=false,listening=false,frozen=false;
+    let playing=false;
+    function wake(){}
+    ${read('reactions')}
+    ${read('dance')}
+    playCue('giggle',true);
+    window.tabletMusic(true);
+    playCue('purr',true);
+    cuePreview.onclick();
+    window.tabletMusic(false);
+    playCue('happy',true);
+    playing=true;
+    playbackChanged(100,false);
+    playCue('dance');
+    playCue('giggle',true);
+    playing=false;
+    playbackChanged(100,true);
+    playCue('wink',true);
+  `);
+  check({nativeReactions:true},document,m=>messages.push(m),cueDuration);
+  assert.deepEqual(messages,['cue:giggle:0.65','cue::0','cue:happy:0.65','cue::0','cue:wink:0.65']);
+});
