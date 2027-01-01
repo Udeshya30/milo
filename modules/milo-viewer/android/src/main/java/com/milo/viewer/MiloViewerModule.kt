@@ -50,7 +50,7 @@ class MiloViewerModule : Module() {
       spotify.read(requireNotNull(appContext.reactContext))
     }
     AsyncFunction("musicActive") {
-      MediaKeys(requireNotNull(appContext.reactContext)).active()
+      MediaKeys(requireNotNull(appContext.reactContext)).active().also { if (it) sounds.stop() }
     }
     AsyncFunction("pressMediaKey") { action:String ->
       MediaKeys(requireNotNull(appContext.reactContext)).press(action)

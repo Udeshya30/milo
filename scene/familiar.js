@@ -1,5 +1,6 @@
 // Compare eye-aligned, contrast-normalized patches locally. This heuristic is
 // sensitive to pose and lighting and is never used to authorize access.
+let facePatch;
 function facePrint(frame,points,feedback){
   const a=points?.[33],b=points?.[263];
   if(!a || !b) return;
@@ -7,9 +8,14 @@ function facePrint(frame,points,feedback){
   const dx=(b.x-a.x)*w,dy=(b.y-a.y)*h,span=Math.hypot(dx,dy);
   if(span<18) return feedback?.('Move closer to the camera.');
   if(Math.abs((points[1].x-(a.x+b.x)/2)*w)>.24*span) return feedback?.('Look straight at Milo.');
-  const patch=document.createElement('canvas');
-  patch.width=patch.height=16;
-  const ctx=patch.getContext('2d');
+  if(!facePatch){
+    const patch=document.createElement('canvas');
+    patch.width=patch.height=16;
+    facePatch=patch.getContext('2d',{willReadFrequently:true});
+  }
+  const ctx=facePatch;
+  ctx.resetTransform();
+  ctx.clearRect(0,0,16,16);
   ctx.translate(8,6);
   ctx.scale(10/span,10/span);
   ctx.rotate(-Math.atan2(dy,dx));

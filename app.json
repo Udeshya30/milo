@@ -2,13 +2,28 @@
   "expo": {
     "name": "Milo",
     "slug": "milo-eyes",
-    "version": "1.0.4",
+    "version": "1.0.7",
     "orientation": "landscape",
     "backgroundColor": "#000000",
     "android": {
-      "versionCode": 5,
+      "versionCode": 8,
       "package": "com.milo.peteyes",
-      "permissions": ["android.permission.CAMERA", "android.permission.RECORD_AUDIO"]
-    }
+      "blockedPermissions": [
+        "android.permission.ACTIVITY_RECOGNITION",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/milo-icon.png",
+        "backgroundColor": "#030b1a"
+      }
+    },
+    "icon": "./assets/milo-icon.png",
+    "plugins": [
+      "./scripts/with-milo-branding.cjs"
+    ]
   }
 }

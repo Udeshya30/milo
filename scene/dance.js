@@ -36,6 +36,7 @@ function playbackChanged(now,wasPlaying){
     dance.anchor=null;
     dance.attentionUntil=-Infinity;
   }else if(!wasPlaying){
+    stopCue();
     wake(now);
     // Allow a camera sample and let the mic adapt to the speakers.
     dance.attentionUntil=now+450;
@@ -68,9 +69,11 @@ function dancePose(now,dt,blink){
   }
   dance.lastPose=now;
   dance.amount+=(1-dance.amount)*(1-Math.exp(-dt/360));
-  const a=dance.amount,beat=535;
-  dance.phase+=dt/beat;
-  const phase=dance.phase;
+  dance.phase+=dt/535;
+  return dancingEyes(dance.phase,dance.amount,blink);
+}
+function dancingEyes(phase,a,blink){
+  const beat=535;
   const sway=Math.sin(phase*Math.PI),bounce=Math.cos(phase*Math.PI*2);
   const squeeze=lidCycle((phase%8)*beat,beat*.42,beat*.62,beat*.55);
   return {dance:a,phase,lean:a*.23*sway,lift:-a*.145*bounce,

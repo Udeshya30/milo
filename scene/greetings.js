@@ -53,6 +53,23 @@ function decodeViews(value){
 
 const greetingStatus=document.getElementById('greetingStatus');
 const greetingSlots=document.getElementById('greetingSlots');
+// Defer the optional recognition model until enrollment is in view or a
+// stored embedding needs it. Face tracking and classic matching stay available.
+let identityRequested=false;
+function needIdentity(){
+  if(identityRequested || sfaceReady) return;
+  identityRequested=true;
+  recognitionLine.textContent='Loading SFace…';
+  report('model:identity');
+}
+if(typeof IntersectionObserver!=='undefined'){
+  const observer=new IntersectionObserver(entries=>{
+    if(!entries.some(entry=>entry.isIntersecting) || panel.hidden) return;
+    observer.disconnect();
+    needIdentity();
+  },{root:panel,rootMargin:'180px'});
+  observer.observe(recognitionLine);
+}
 let featureProfiles={},classicOnly={},greetingProfiles={},greetingEnabled=false,greetingCapture,greetingTimer;
 let lastClearFace=-Infinity;
 let greet=greetingGate(),lastGreetingSample=-Infinity;
@@ -79,6 +96,7 @@ function saveGreeting(slot,value){
   report('greetings:'+JSON.stringify({slot,value}));
 }
 function startGreetingCapture(slot){
+  needIdentity();
   if(!detector){
     greetingStatus.textContent='Waiting for face tracking. Check the camera preview.';
     return;
@@ -105,6 +123,7 @@ window.loadGreetings=(profiles,message)=>{
     }else classicOnly[slot]=greetingProfiles[slot];
   }
   greetingEnabled=Object.keys(greetingProfiles).length>0;
+  if(Object.keys(featureProfiles).length) needIdentity();
   greetingStatus.textContent=message;
   updateGreetingButtons();
   resetGreetingTest();
@@ -194,14 +213,4 @@ function showMatch(match,now,engine){
     feedback(label+' · '+hits+'/'+required+(hits===required && match!=='Visitor'?' matched':''));
   },sfaceReady && Object.keys(featureProfiles).length?6000:1500);
   if(kind) reactTo(kind,now);
-}
-
-for(const button of document.querySelectorAll('#greetingPreviews button')){
-  button.onclick=()=>{
-    if(frozen) freezeButton.click();
-    const now=performance.now();
-    wake(now);
-    reaction={kind:button.textContent,start:now,side:1,greetingPreview:true};
-    blinkAt=now+3800;
-  };
 }

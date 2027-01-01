@@ -20,6 +20,12 @@ aside .feeling b{text-align:right;font-variant-numeric:tabular-nums}
 aside .feeling i{background:#25394d;height:.52em;border-radius:1em}
 aside .feeling em{display:block;height:100%;border-radius:1em;transition:width .35s ease}
 #feeds button[aria-pressed=true],#quality button[aria-pressed=true]{background:#15524f;border-color:#67e6c9;color:#cbfff6}
+#lifeControls section{display:grid;grid-template-columns:repeat(3,1fr);gap:.42em;overflow:visible}
+#lifeControls h2{margin:1.3em 0 .55em}
+#lifeControls button{padding:.65em .18em}
+#lifeControls button[aria-pressed=true]{background:#15524f;color:#cbfff6;border-color:#67e6c9}
+#stopPreview{order:-1;background:#482535;color:#ffcbda;border-color:#97445e}
+#stopPreview[hidden]{display:none}
 aside #alerts{color:#7df3d2}
 
 aside footer{align-items:stretch;flex-direction:column;gap:1.5vh}
@@ -32,18 +38,21 @@ aside button{color:inherit;font:inherit}
 #meter{background:#233546;height:1.35vh;border-radius:1vh}
 #level{height:100%;background:linear-gradient(90deg,#38bdc9,#63efb4 70%,#ffbc55);transform-origin:left;transform:scaleX(0);transition:transform 90ms linear}
 #voiceSamples{overflow:visible}
-#voiceSamples summary{color:#96e8db;padding:.45em 0}
+#lifeControls summary,#voiceSamples summary{color:#96e8db;padding:.45em 0}
 #voiceSamples section{display:grid;grid-template-columns:repeat(3,1fr);gap:.4em;padding:.35em 0}
 #voiceSamples button{font-size:.92em}
 #musicSense{background:#112537;padding:.55em .7em;border-radius:.6em;color:#b5c9da}
 #speech{color:#aec6db;font-size:.94em}
 aside output{color:#ccdae6}
 </style>
-<header>Configuration<button>Close</button></header>
+<header>Configuration<button>Close</button><button id="stopPreview" hidden>Stop preview</button></header>
 <section id="feeds" aria-label="Camera, microphone and reaction sounds">
 <button id="cameraToggle" disabled>Camera</button><button id="mic">Starting mic</button><button id="cueToggle">Voice on</button>
 </section>
 <small id="feedHint">Camera off stops tracking and Telegram monitoring.</small>
+<small id="motionStatus">Device motion · Checking</small>
+<details id="lifeControls"><summary>Animation previews</summary>
+<small>Tap to play or replay. Voice controls the sounds.</small></details>
 <strong id="musicSense">Playback idle</strong>
 <button id="alerts">Telegram · Off</button>
 <button id="stopAll" hidden>Stop all monitoring</button>
@@ -77,16 +86,12 @@ ${[['Happiness','#ffd06e'],['Energy','#62ebbc'],['Curiosity','#7abfff'],['Affect
 <button id="resetMemory">Reset mood and affection</button>
 <h2>Hand gestures</h2>
 <small id="handFeedback">Show a hand to the camera</small>
-<section id="handPreviews"><button>Thumbs up</button><button>Thumbs down</button><button>Peace</button><button>Hand heart</button></section>
-<section id="moreSigns"><button>Open palm</button><button>Fist</button><button>Point up</button><button>I love you</button><button>Clap</button></section>
 <h2>Face greetings · Experimental</h2>
 <small>Learn one consenting person at a time. Samples stay here. Matches can be wrong. Turn off sharing for privacy.</small>
-<small id="recognitionLine">Loading local SFace model…</small>
+<small id="recognitionLine">Face recognition available on demand</small>
 <small id="matchFeedback" style="color:#7df3d2">Checking profiles…</small>
 <article id="greetingSlots" style="display:grid;gap:1vh"></article>
 <small id="greetingStatus"></small>
-<small>Preview greetings · Owner shows heart eyes</small>
-<section id="greetingPreviews"><button>Owner</button><button>Friend</button><button>Visitor</button></section>
 <h2>Milo’s voice</h2>
 <section><button id="cueVolume">Volume 65%</button><button id="cuePreview">Try giggle</button></section>
 <details id="voiceSamples"><summary>Preview reactions</summary><section></section></details>
@@ -99,15 +104,9 @@ ${[['Happiness','#ffd06e'],['Energy','#62ebbc'],['Curiosity','#7abfff'],['Affect
 <div id="track">Songs · Select local audio</div>
 <section><button id="previous">Prev</button><button id="play">Play</button><button id="next">Next</button></section>
 <h2>Expressions</h2>
-<footer><span>Touch only</span><section><button>Blinks on</button><button id="wink">Wink</button><button id="shh">Shh</button><button>Freeze eyes</button></section></footer>
-<h2>Battery previews</h2>
-<section><button id="chargePreview">Charging</button><button id="unplugPreview">Unplug</button>
-<button id="lowPreview">Low</button><button id="fullPreview">Full</button></section>
-<h2>Time of day · <span id="localPeriod"></span></h2>
-<section id="dayPreviews"><button>Morning</button><button>Afternoon</button>
-<button>Evening</button><button>Night</button></section>
+<footer><span>Touch only</span><section><button>Blinks on</button><button>Freeze eyes</button></section></footer>
 <h2>Access</h2>
-<button id="changePass">Change password</button>`;
+<button id="changePass">Change password</button><small>Milo by Udeshya Kumar</small>`;
 document.body.append(panel);
 const preview=panel.querySelector('canvas');
 const pen=preview.getContext('2d');
@@ -116,35 +115,13 @@ const modelLine=panel.querySelector('footer span');
 const blinkButton=panel.querySelector('footer button');
 let blinks=true, frozen=false;
 let winkSide=-1;
-document.getElementById('wink').onclick=()=>{
+function wink(){
   if(frozen) freezeButton.click();
   const now=performance.now();
   wake(now);
   reaction={kind:'Wink',start:now,side:winkSide};
   winkSide*=-1;
   blinkAt=now+3500;
-};
-document.getElementById('shh').onclick=()=>{
-  if(frozen) freezeButton.click();
-  const now=performance.now();
-  wake(now);
-  manualUntil=now;
-  reactTo('Shh',now);
-};
-for(const kind of ['Charge','Unplug','Low','Full']){
-  document.getElementById(kind.toLowerCase()+'Preview').onclick=()=>{
-    if(frozen) freezeButton.click();
-    batteryReaction(kind);
-  };
-}
-for(const button of document.querySelectorAll('#dayPreviews button')){
-  button.onclick=()=>{
-    if(frozen) freezeButton.click();
-    const now=performance.now();
-    wake(now);
-    reaction={kind:button.textContent,previewPeriod:button.textContent,start:now};
-    blinkAt=now+6600;
-  };
 }
 let trackingWidth=320;
 const modelTimes={};
@@ -197,15 +174,6 @@ function showHandSign(count,sign,stable,score){
   handFeedback.textContent=sign ? sign+via+(stable?' · recognized':' · hold steady') :
     count ? count+(count===1?' hand':' hands')+' in view · hold a sign' : 'No hands in view';
 }
-for(const button of document.querySelectorAll('#handPreviews button,#moreSigns button')){
-  button.onclick=()=>{
-    if(frozen) freezeButton.click();
-    const now=performance.now();
-    wake(now);
-    reaction={kind:button.textContent,start:now,side:1};
-    blinkAt=now+3500;
-  };
-}
 const freezeButton=panel.querySelector('footer button:last-child');
 freezeButton.onclick=()=>{
   frozen=!frozen;
@@ -214,6 +182,7 @@ freezeButton.onclick=()=>{
 window.setConfiguration=open=>{
   if(panel.hidden===open) resetGreetingTest();
   panel.hidden=!open;
+  life.current=null;
   confirmUntil=0;
   if(open) refreshMood();
   panel.scrollTop=0;

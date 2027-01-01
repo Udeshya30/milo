@@ -1,6 +1,7 @@
 {
   "name": "milo",
-  "version": "1.0.4",
+  "author": "Udeshya Kumar",
+  "version": "1.0.7",
   "private": true,
   "main": "index.js",
   "scripts": {
@@ -25,12 +26,12 @@
     "expo-crypto": "~58.0.9",
     "expo-document-picker": "~58.0.5",
     "expo-file-system": "~58.0.18",
-    "expo-gl": "~58.0.4",
     "expo-keep-awake": "~58.0.4",
     "expo-location": "~58.0.24",
     "expo-navigation-bar": "~58.0.4",
     "expo-screen-orientation": "~58.0.4",
     "expo-secure-store": "~58.0.4",
+    "expo-sensors": "~58.0.5",
     "react": "19.3.0",
     "react-native": "0.88.2",
     "react-native-webview": "14.0.1"

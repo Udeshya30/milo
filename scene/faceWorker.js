@@ -2,6 +2,8 @@
 // explicit so the same local MediaPipe files can be used by the fallback.
 function landmarkWorker(){
   let model,hands,trained;
+  const usedScores=new Set(['jawOpen','browInnerUp','mouthSmileLeft','mouthSmileRight',
+    'mouthFrownLeft','mouthFrownRight','eyeWideLeft','eyeWideRight','eyeBlinkLeft','eyeBlinkRight']);
   self.onmessage=async ({data})=>{
     try{
       if(data.module){
@@ -33,7 +35,8 @@ function landmarkWorker(){
       // Return only the landmarks and scores used by the gaze controller.
       const face=points?{
         faceLandmarks:[{1:points[1],468:points[468],473:points[473],33:points[33],263:points[263],10:points[10],13:points[13],14:points[14],61:points[61],291:points[291],152:points[152],234:points[234],454:points[454]}],
-        sampleTime:data.now,faceBlendshapes:result.faceBlendshapes
+        sampleTime:data.now,faceBlendshapes:[{categories:result.faceBlendshapes[0].categories
+          .filter(c=>usedScores.has(c.categoryName))}]
       }:null;
       postMessage({result:face,session:data.session,now:data.now,elapsed});
     }catch(error){postMessage({error:String(error).slice(0,96)})}

@@ -31,22 +31,22 @@ function checkRest(now,regions){
     report('[Milo] standby');
   }
 }
-function restPose(now){
-  const elapsed=now-rest.woke;
-  if(!rest.asleep && elapsed>=540) return;
-  const close=rest.asleep?easeSleep((now-rest.since)/1050):
-    rest.depth*(1-easeSleep(elapsed/255));
-  const pop=rest.asleep?0:rest.depth*Math.sin(Math.PI*easeSleep(elapsed/540));
-  return {close,smile:0,lift:close*(-.115+.035*Math.sin((now-rest.since)*.0023))+.077*pop};
+function restPose(now,state=rest){
+  const elapsed=now-state.woke;
+  if(!state.asleep && elapsed>=540) return;
+  const close=state.asleep?easeSleep((now-state.since)/1050):
+    state.depth*(1-easeSleep(elapsed/255));
+  const pop=state.asleep?0:state.depth*Math.sin(Math.PI*easeSleep(elapsed/540));
+  return {close,smile:0,lift:close*(-.115+.035*Math.sin((now-state.since)*.0023))+.077*pop};
 }
 
 // Rounded vector strokes keep the drifting Zs sharp at any display density.
-function drawSleep(c,w,h,now){
-  const fade=rest.asleep?1:1-easeSleep((now-rest.woke)/170);
+function drawSleep(c,w,h,now,state=rest){
+  const fade=state.asleep?1:1-easeSleep((now-state.woke)/170);
   if(!fade) return;
   const r=Math.min(w*.166,h*.31);
   for(let i=0;i<3;i++){
-    const age=now-rest.since-700-i*820;
+    const age=now-state.since-700-i*820;
     if(age<0) continue;
     const t=(age%2460)/2460;
     const size=r*(.11+.13*t);

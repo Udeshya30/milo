@@ -80,7 +80,7 @@ test('motion MP4 has bounded recording, correct Telegram field and cache cleanup
   assert.equal(deleted,2);
   assert.equal(stopped,1);
   assert.throws(()=>videoBody(123,Buffer.from('invalid')),/Invalid MP4/);
-  assert.match(read('PreviewFeed.js'),/mute videoQuality="480p"/);
+  assert.match(read('NativeFeed.js'),/mute videoQuality="480p"/);
 });
 
 test('JPEG fallback binds a muted recorder only for a clip and resumes sampling',async()=>{
@@ -121,31 +121,38 @@ test('JPEG fallback binds a muted recorder only for a clip and resumes sampling'
   assert.equal(photoCamera.current,null);
 });
 
-test('Android video handle becomes available only after a usable GL frame',async()=>{
-  const code=require('@babel/core').transformSync(read('PreviewFeed.js')
+test('the still sampler waits for acknowledgement and drops a capture after unmount',async()=>{
+  const code=require('@babel/core').transformSync(read('NativeFeed.js')
     .replace(/^import .*$/gm,'').replace('export default ',''),
     {configFile:false,babelrc:false,plugins:['@babel/plugin-transform-react-jsx']}).code;
-  let cleanup,sample,valid=false;
-  const React={createElement:(type,props,...children)=>({type,props,children})};
-  const mocks={React,CameraView:'camera',GLView:'gl',PixelRatio:{get:()=>1},
-    useRef:current=>({current}),useLayoutEffect:fn=>{cleanup=fn()},
-    rgbEncoder:()=>()=>'',setTimeout:(fn,delay)=>{if(delay<4000) sample=fn},clearTimeout(){}};
-  const feed=new Function(...Object.keys(mocks),code+';return TextureFeed')(...Object.values(mocks));
-  const photoCamera={current:null};
-  const {children:[camera,view]}=feed({request:{width:192,id:1},web:{current:null},
-    cameraInterval:{current:100},photoCamera,videoMode:true,onFallback:()=>assert.fail('Unexpected fallback')});
-  view.props.ref.current={createCameraTextureAsync:async()=>1,destroyObjectAsync:async()=>{}};
-  camera.props.ref.current={recordAsync:async()=>({uri:'video.mp4'})};
-  camera.props.onCameraReady();
-  view.props.onContextCreate({createFramebuffer(){},bindFramebuffer(){},framebufferTexture2D(){},
-    checkFramebufferStatus(){return 1},FRAMEBUFFER_COMPLETE:1,endFrameEXP(){},
-    readPixels(...args){if(valid) args.at(-1).fill(255)}});
+  let cleanup,resume,finish;
+  const sent=[],deleted=[],captures=[];
+  const framePending={current:null};
+  const mocks={React:{createElement:(type,props)=>props},CameraView:'camera',
+    useRef:current=>({current}),useEffect:fn=>{cleanup=fn()},
+    File:class {constructor(uri){this.uri=uri}delete(){deleted.push(this.uri)}},
+    setTimeout:fn=>{resume=fn}};
+  const still=new Function(...Object.keys(mocks),code+';return StillFeed')(...Object.values(mocks));
+  const props=still({request:{id:3,side:'front'},web:{current:{injectJavaScript:s=>sent.push(s)}},
+    cameraInterval:{current:100},framePending});
+  props.ref.current={takePictureAsync:()=>new Promise(resolve=>{
+    captures.push(1);
+    finish=resolve;
+  })};
+  const loop=props.onCameraReady();
+  finish({uri:'first',base64:'YWJj'});
   await new Promise(setImmediate);
-  sample();
-  assert.equal(photoCamera.current,null);
-  valid=true;
-  sample();
-  assert.equal((await photoCamera.current.recordAsync()).uri,'video.mp4');
+  assert.equal(sent.length,1);
+  assert.ok(framePending.current && sent[0].includes(framePending.current));
+  for(let i=0;i<5;i++){resume();await new Promise(setImmediate)}
+  assert.equal(captures.length,1);
+  framePending.current=null;
+  resume();
+  await new Promise(setImmediate);
+  assert.equal(captures.length,2);
   cleanup();
-  assert.equal(photoCamera.current,null);
+  finish({uri:'late',base64:'YWJj'});
+  await loop;
+  assert.deepEqual(deleted,['first','late']);
+  assert.equal(sent.length,1);
 });

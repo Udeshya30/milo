@@ -92,11 +92,20 @@ window.loadModel = async ()=>{
       report('[Milo] gesture fallback '+error.message.slice(0,96));
       await fallback();
     }
-    const chunks=await personBytes;
-    if(chunks.length){
-      try{await startPeople(module,files,chunks)}catch{report('[Milo] body model unavailable')}
-      chunks.length=0;
-    }
+    // Keep the person network out of ordinary tracking. Only playback and
+    // person-filtered alerts need it. Reuse the same model runtime URLs.
+    loadPeopleOnDemand=async ()=>{
+      loadPeopleOnDemand=null;
+      report('model:people');
+      try{
+        const chunks=await personBytes;
+        if(chunks.length) await startPeople(module,files,chunks);
+        chunks.length=0;
+      }catch{report('[Milo] body model unavailable')}
+      finally{if(!handDetector?.trained) urls.forEach(path=>URL.revokeObjectURL(path))}
+    };
+    if(peopleRequested) loadPeopleOnDemand();
+
   }catch(error){
     console.error(error);
     modelLine.textContent='Motion only';
@@ -104,7 +113,7 @@ window.loadModel = async ()=>{
     report('Face model unavailable. Milo can still follow movement and touch.');
   }finally{
     // Worker startup can retry after first inference. WebView disposal releases these URLs.
-    if(!handDetector?.trained) urls.forEach(path=>URL.revokeObjectURL(path));
+    if(!handDetector?.trained && !loadPeopleOnDemand && !peopleRequested) urls.forEach(path=>URL.revokeObjectURL(path));
     window.parts=[];
   }
 };
@@ -115,8 +124,13 @@ const cameraLabel=document.getElementById('cameraLabel');
 const rotateCamera=document.getElementById('rotate');
 const turns={user:0,environment:0};
 rotateCamera.onclick=()=>{turns[facing]=(turns[facing]+1)%4};
-// The Android app needs one shared CameraView for tracking and Telegram MP4s.
-let preferNative=window.androidCamera===true, nativeHandler;
+// Direct video keeps frames inside the tracker. Bind CameraX only for
+// Telegram video or when WebView cannot open the device camera.
+let preferNative=false, nativeHandler, recorderRequired=false;
+window.recorderMode=required=>{
+  recorderRequired=required;
+  if(enabled && !!nativeHandler!==(preferNative || required)) window.startCamera(facing,true);
+};
 let facing='user', mirrored=false, currentVideo, cameraSession=0, enabled=false;
 // Use one horizontal mapping for pixels, overlays and the pupil target.
 const flips={user:false,environment:false};
@@ -130,11 +144,12 @@ document.getElementById('flip').onclick=()=>{
   updateDirection();
   if(target.point && !touching && performance.now()>manualUntil) target.x=-target.x;
 };
-function releaseCamera(){
-  if(broadcast){window.endView();liveSignal('failed')}
+function releaseCamera(handoff=false){
+  if(enabled) report('[Milo] camera closed');
+  if(broadcast && !handoff){window.endView();liveSignal('failed')}
   snapshotUntil=enrollUntil=0;
   cancelGreeting();
-  if(alertsArmed){
+  if(alertsArmed && !handoff){
     alertsArmed=false;
     report('alerts:stop');
   }
@@ -174,8 +189,8 @@ window.cameraStatus=(on,run)=>{
   else window.stopCamera();
 };
 window.stopCamera=()=>{
-  enabled=false;
   releaseCamera();
+  enabled=recorderRequired=false;
   retryCamera.hidden=true;
   switchCamera.disabled=true;
   preview.hidden=true;
@@ -189,9 +204,9 @@ window.resumeCamera=()=>{
 };
 retryCamera.onclick=()=>window.startCamera();
 switchCamera.onclick=()=>window.startCamera(facing==='user'?'environment':'user');
-window.startCamera=async (direction=facing)=>{
+window.startCamera=async (direction=facing,handoff=false)=>{
   if(!cameraWanted) return;
-  releaseCamera();
+  releaseCamera(handoff);
   enabled=true;
   facing=direction;
   const session=cameraSession;
@@ -211,24 +226,18 @@ window.startCamera=async (direction=facing)=>{
     if(session!==cameraSession) return;
     clearTimeout(timeout);
     releaseCamera();
+    enabled=false;
     statusLine.textContent=reason;
     retryCamera.hidden=false;
     report('[Milo] '+reason);
   }
   let timeout;
   function useNative(){
-    preferNative=true;
     statusLine.textContent='Starting Android camera';
     updateDirection();
     timeout=setTimeout(()=>fail('Android camera unavailable'),12000);
     let decoding=false;
-    const live=document.createElement('canvas');
-    const width=trackingWidth,height=width*3/4;
-    live.width=width;live.height=height;
-    const liveCtx=live.getContext('2d');
-    const rgba=liveCtx.createImageData(width,height);
-    const upright=document.createElement('canvas');
-    const oriented=upright.getContext('2d');
+    const width=trackingWidth;
     // The still-frame fallback temporarily rebinds CameraX to record a clip.
     let recordingUntil=0;
     function watchFeed(){
@@ -238,39 +247,19 @@ window.startCamera=async (direction=facing)=>{
     nativeHandler={session,fail,recording(seconds){
       recordingUntil=seconds?performance.now()+(seconds+12)*1000:0;
       watchFeed();
-    },watchFeed,preview(bytes){
-      const raw=atob(bytes);
-      if(raw.length===width*height*3){
-        for(let i=0,j=0;i<raw.length;i+=3,j+=4){
-          rgba.data[j]=raw.charCodeAt(i);
-          rgba.data[j+1]=raw.charCodeAt(i+1);
-          rgba.data[j+2]=raw.charCodeAt(i+2);
-          rgba.data[j+3]=255;
-        }
-      }else if(raw.length===rgba.data.length){
-        for(let i=0;i<raw.length;i++) rgba.data[i]=raw.charCodeAt(i);
-      }else return;
-      liveCtx.putImageData(rgba,0,0);
-      // Expo GL's Android camera texture reverses the horizontal axis.
-      const turn=turns[direction];
-      const w=turn%2?height:width,h=turn%2?width:height;
-      if(upright.width!==w){upright.width=w;upright.height=h}
-      oriented.setTransform(1,0,0,1,w/2,h/2);
-      oriented.rotate(turn*Math.PI/2);
-      oriented.scale(-1,1);
-      oriented.drawImage(live,-width/2,-height/2);
-      rotateCamera.hidden=false;
-      sample(upright);
-    },frame(bytes){
-      rotateCamera.hidden=true;
+    },watchFeed,draw:sample,frame(bytes,token){
       if(decoding) return;
       decoding=true;
       const image=new Image();
-      image.onload=()=>{
+      function done(){
         decoding=false;
-        if(session===cameraSession) sample(image);
+        if(token) report('frame:'+token);
+      }
+      image.onload=()=>{
+        try{if(session===cameraSession) sample(image)}
+        finally{done()}
       };
-      image.onerror=()=>{decoding=false};
+      image.onerror=done;
       image.src='data:image/jpeg;base64,'+bytes;
     }};
     report('[Milo] native '+(direction==='user'?'front':'back')+' '+session+' '+width);
@@ -279,17 +268,20 @@ window.startCamera=async (direction=facing)=>{
   small.width=96; small.height=54;
   const ctx=small.getContext('2d',{willReadFrequently:true});
   const monitor=watchScene();
+  const observeLife=createLifeObserver();
   let choose=createAttention();
   let gesture=createGestures(),handUntil=0;
   let stabilize=createGazeFilter();
   let lastPerson, seenAt=-Infinity, previousTime, rate=0;
   let previous, candidate, since, mood='neutral', lastFrame=-1;
   let frameCount=0, faceMs=0, previewMs=0, measured=0;
-  if(preferNative) return useNative();
+  const upright=document.createElement('canvas');
+  const oriented=upright.getContext('2d');
+  if(preferNative || recorderRequired) return useNative();
   timeout=setTimeout(()=>{
     if(session!==cameraSession) return;
     preferNative=true;
-    window.startCamera(direction);
+    window.startCamera(direction,handoff);
   },4500);
   try{
     const stream=await navigator.mediaDevices.getUserMedia({
@@ -315,7 +307,7 @@ window.startCamera=async (direction=facing)=>{
     clearTimeout(timeout);
     if(window.ReactNativeWebView && error.name!=='NotReadableError'){
       preferNative=true;
-      return window.startCamera(direction);
+      return window.startCamera(direction,handoff);
     }
     fail('Camera error · '+error.name);
     return;
@@ -323,6 +315,7 @@ window.startCamera=async (direction=facing)=>{
   function sample(frame=video){
     if(session!==cameraSession) return;
     const now=performance.now();
+    const streaming=frame===video;
     if(frame!==video || (video.readyState>=2 && video.currentTime!==lastFrame)){
       if(nativeHandler) nativeHandler.watchFeed();
       else{
@@ -331,6 +324,17 @@ window.startCamera=async (direction=facing)=>{
       }
       retryCamera.hidden=true;
       lastFrame=video.currentTime;
+      rotateCamera.hidden=false;
+      const turn=turns[direction];
+      if(turn){
+        const w=frame.videoWidth||frame.width,h=frame.videoHeight||frame.height;
+        const rw=turn%2?h:w,rh=turn%2?w:h;
+        if(upright.width!==rw || upright.height!==rh){upright.width=rw;upright.height=rh}
+        oriented.setTransform(1,0,0,1,rw/2,rh/2);
+        oriented.rotate(turn*Math.PI/2);
+        oriented.drawImage(frame,-w/2,-h/2);
+        frame=upright;
+      }
       const {width,height}=small;
       ctx.drawImage(frame,0,0,width,height);
       const pixels=ctx.getImageData(0,0,width,height).data;
@@ -342,7 +346,7 @@ window.startCamera=async (direction=facing)=>{
       if(rest.asleep && snapshotUntil<=now && enrollUntil<=now){
         monitor(frame,now,regions,null);
         showSample(frame,null,regions,'Asleep',0);
-        if(frame===video) setTimeout(sample,rest.standby?500:225);
+        if(streaming) setTimeout(sample,rest.standby?500:225);
         return;
       }
       if(wasAsleep){
@@ -405,6 +409,9 @@ window.startCamera=async (direction=facing)=>{
       const hand=scanHands && handDetector?.detectForVideo(frame,now);
       const kind=gesture(now,person,regions,face,hand,showHandSign);
       if(kind && reactTo(kind,now)) rememberInteraction(kind);
+      const behavior=observeLife(now,landmarks,regions);
+      if(landmarks) life.seen=now;
+      if(behavior) beginLife(behavior,now);
       if(previousTime){
         const hz=1000/Math.max(1,now-previousTime);
         rate=rate?rate*.8+hz*.2:hz;
@@ -426,7 +433,10 @@ window.startCamera=async (direction=facing)=>{
         report('[Milo] preview ready');
       }
     }
-    if(frame===video) setTimeout(sample,Math.max(34,105-(performance.now()-now)));
+    if(streaming){
+      const interval=panel.hidden && now>handUntil && !broadcast && !alertsArmed && now>searchStart+3400 ? 180 : 105;
+      setTimeout(sample,Math.max(34,interval-(performance.now()-now)));
+    }
   }
   sample();
 };
@@ -434,13 +444,9 @@ window.startCamera=async (direction=facing)=>{
 window.nativeRecording=(session,seconds)=>{
   if(nativeHandler?.session===session) nativeHandler.recording(seconds);
 };
-window.nativeFrame=(session,bytes)=>{
-  if(nativeHandler?.session===session) nativeHandler.frame(bytes);
+window.nativeFrame=(session,bytes,token)=>{
+  if(nativeHandler?.session===session) nativeHandler.frame(bytes,token);
 };
 window.nativeError=session=>{
   if(nativeHandler?.session===session) nativeHandler.fail('Android camera error');
-};
-
-window.previewFrame=(session,bytes)=>{
-  if(nativeHandler?.session===session) nativeHandler.preview(bytes);
 };

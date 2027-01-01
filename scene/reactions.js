@@ -1,5 +1,6 @@
 // Only ongoing petting and tickling repeat. All other reactions play once.
 const cueMap={
+  Pickup:'delight',Fright:'surprise',Dizzy:'surprise',
   Pet:'purr',Poke:'grumpy',Tickle:'giggle',Hello:'hello',Wink:'wink',Shh:'hush',Sigh:'sigh',
   'Thumbs up':'happy','Thumbs down':'sad','Open palm':'hello','Hand heart':'love',
   'I love you':'love',Clap:'delight',Fist:'curious',Peace:'happy','Point up':'surprise',
@@ -50,10 +51,10 @@ function stopCue(){
 }
 function playCue(name,direct=false){
   const now=performance.now();
-  if(!cuePrefs.on || !cueDuration[name] || document.hidden || listening ||
+  if(playbackActive(now) || !cuePrefs.on || !cueDuration[name] || document.hidden || listening ||
       (!direct && (now<echoUntil || frozen))) return;
   if(cueAudio) cueAudio.pause();
-  const volume=cuePrefs.volume/100*(playbackActive(now) ? .75 : 1);
+  const volume=cuePrefs.volume/100;
   // Gate recognition during the clip and a short tail for room echo.
   echoUntil=now+cueDuration[name]+220;
   if(keywordReady) keywordWorker?.postMessage('reset');
@@ -135,7 +136,7 @@ function voiceFrame(now){
   const repeat=repeatable && touching && down && now-reaction.last<300 &&
     now>=nextTouchCue && now>=echoUntil && (window.nativeReactions || !cueAudio || cueAudio.ended);
   if(reaction && (reaction!==previousReaction || repeat)){
-    let name=cueMap[reaction.kind];
+    let name=reaction.previewCue || cueMap[reaction.kind];
     if(reaction.kind==='Tickle'){
       name=otherLaugh?'laugh':'giggle';
       otherLaugh=!otherLaugh;

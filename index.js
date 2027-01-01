@@ -3,6 +3,7 @@ import {AppState, BackHandler, Linking, Pressable, Text, PermissionsAndroid, Sta
 import {moodStore} from './moodStore';
 import {greetingStore} from './greetingStore';
 import {weatherService} from './weather';
+import {watchMovement} from './deviceMovement';
 import {watchCharging} from './charging';
 import {registerRootComponent,requireOptionalNativeModule} from 'expo';
 import {Asset} from 'expo-asset';
@@ -12,7 +13,7 @@ import * as NavigationBar from 'expo-navigation-bar';
 import * as Orientation from 'expo-screen-orientation';
 import {WebView} from 'react-native-webview';
 import MediaControls from './MediaControls';
-import NativeFeed from './PreviewFeed';
+import NativeFeed from './NativeFeed';
 import ConfigurationPassword from './ConfigurationPassword';
 import TelegramAlerts from './TelegramAlerts';
 import {music} from './Music';
@@ -25,7 +26,7 @@ const source = {
   html: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; connect-src blob:; media-src blob:; img-src data:; worker-src blob:">
   <style>*{margin:0;background:black;overflow:hidden;touch-action:none}canvas{display:block}</style>
-  <canvas></canvas><script>window.androidCamera=true;${scene}</script>`
+  <canvas></canvas><script>${scene}</script>`
 };
 
 
@@ -77,14 +78,24 @@ function Milo(){
     web.current?.injectJavaScript('window.setConfiguration(true);true;');
   }
   const [videoMode,setVideoMode]=useState(false);
+  const framePending=useRef(null);
+  const [cameraReady,setCameraReady]=useState(false);
+  const [pageKey,setPageKey]=useState(0);
+  const lastRecovery=useRef(0);
   const cameraInterval=useRef(100);
   const [native,setNative]=useState(null);
   const active=useRef(AppState.currentState!=='background');
   const player=useRef(null);
   const mic=useRef(null),live=useRef(false);
-  if(!mic.current) mic.current=microphone(web,active,cameraInterval,live);
+  if(!mic.current) mic.current=microphone(web,active,cameraInterval,live,unlocked);
   const ready=useRef(false);
+  useEffect(()=>{
+    if(ready.current && active.current) web.current?.injectJavaScript('window.recorderMode?.('+videoMode+');true;');
+  },[videoMode]);
+  const cameraTimer=useRef(null);
+  useEffect(()=>()=>clearTimeout(cameraTimer.current),[]);
   const lowBattery=useRef(false);
+  const movement=useRef(null);
   function syncBattery(){
     if(ready.current && active.current) web.current?.injectJavaScript('window.lowBattery='+lowBattery.current+';true;');
   }
@@ -92,15 +103,33 @@ function Milo(){
   const cameraOn=useRef(initialCamera);
   const allowed=useRef(false);
   function syncCamera(){
+    clearTimeout(cameraTimer.current);
     if(!ready.current || !web.current) return;
     const run=cameraOn.current && active.current && allowed.current;
-    if(!run) setNative(null);
-    web.current.injectJavaScript('window.cameraStatus('+cameraOn.current+','+run+');true;');
+    if(!run){setNative(null);setCameraReady(false)}
+    else if(identity.current?.requested) requestIdentity();
+    // Android permission dialogs can pause and resume the activity several
+    // times in quick succession. Cancel pending starts, but stop immediately.
+    const view=web.current;
+    if(!run) view.injectJavaScript('window.cameraStatus('+cameraOn.current+',false);true;');
+    else cameraTimer.current=setTimeout(()=>{
+      if(ready.current && view===web.current && active.current && cameraOn.current && allowed.current)
+        view.injectJavaScript('window.cameraStatus(true,true);true;');
+    },350);
   }
   const [access,setAccess]=useState('checking');
   const busy=useRef(false);
   const asked=useRef(false);
   const loaded=useRef(null);
+  const identity=useRef(null);
+  function requestIdentity(){
+    const job=identity.current;
+    if(!job || job.started) return;
+    job.requested=true;
+    if(!job.ready || !cameraOn.current || !active.current || !allowed.current) return;
+    job.started=true;
+    loadIdentity(job);
+  }
 
   function setCamera(on){
     if(!active.current || !unlocked.current || cameraOn.current===on) return;
@@ -154,6 +183,13 @@ function Milo(){
 
   useEffect(()=>{
     player.current=music(web,active);
+    const sensors=requireOptionalNativeModule('ExponentAccelerometer') && require('expo-sensors');
+    const monitor=movement.current=watchMovement(sensors?.Accelerometer,event=>{
+      if(!active.current || !ready.current) return;
+      if(__DEV__) console.info('[Milo] device motion',event.kind);
+      web.current?.injectJavaScript('window.tabletMoved?.('+JSON.stringify(event)+');true;');
+    });
+    if(ready.current) monitor(active.current);
     Orientation.lockAsync(Orientation.OrientationLock.LANDSCAPE).catch(console.warn);
     weather.current=weatherService(state=>{
       if(__DEV__) console.info('[Milo] weather '+(!state.prefs.weather?'disabled':state.weatherState||'setup'));
@@ -170,6 +206,7 @@ function Milo(){
     if(__DEV__) console.info('[Milo] charging reactions '+(power?'ready':'unavailable'));
     const change=AppState.addEventListener('change',state=>{
       active.current=state==='active';
+      monitor(active.current && ready.current);
       weather.current.active(active.current);
       if(active.current){syncBattery();power?.refresh();checkCamera(false)}
       else{lockConfiguration();alerts.current?.disarm();player.current.pause();mic.current.background();syncCamera()}
@@ -183,7 +220,7 @@ function Milo(){
     });
     const focus=AppState.addEventListener('focus',hide);
     hide();
-    return ()=>{weather.current.dispose();clearInterval(levelTimer);power?.remove();player.current.dispose();change.remove();focus.remove();back.remove();mic.current.background()};
+    return ()=>{monitor(false);weather.current.dispose();clearInterval(levelTimer);power?.remove();player.current.dispose();change.remove();focus.remove();back.remove();mic.current.background()};
   },[]);
 
 
@@ -203,7 +240,8 @@ function Milo(){
     }catch(error){console.warn(error)}
     finally{if(web.current===view) view.injectJavaScript('window.'+finish+'();true;')}
   }
-  async function loadIdentity(view,send){
+  async function loadIdentity(job){
+    const {view,send}=job;
     const assets=[require('./generated/ort.milodata'),require('./generated/ortLoader.milodata'),
       require('./generated/ortWasm.milodata'),require('./generated/sface.milodata')];
     try{
@@ -211,7 +249,7 @@ function Milo(){
         const asset=await Asset.fromModule(assets[i]).downloadAsync();
         const bytes=await new File(asset.localUri).base64();
         for(let j=0;j<bytes.length;j+=131072){
-          if(view!==web.current || loaded.current!==view) return;
+          if(view!==web.current || identity.current!==job) return;
           send(`window.identityChunks[${i}].push('${bytes.slice(j,j+131072)}')`);
           await new Promise(resolve=>setTimeout(resolve,24));
         }
@@ -221,11 +259,27 @@ function Milo(){
       send("disableSFace('Could not load model files')");
     }
   }
+  async function loadPeople(){
+    const view=web.current;
+    if(!view) return;
+    try{
+      const asset=await Asset.fromModule(require('./generated/person.milodata')).downloadAsync();
+      const bytes=await new File(asset.localUri).base64();
+      for(let j=0;j<bytes.length;j+=131072){
+        if(web.current!==view) return;
+        view.injectJavaScript(`window.personParts.push('${bytes.slice(j,j+131072)}');true;`);
+        await new Promise(resolve=>setTimeout(resolve,16));
+      }
+    }catch(error){console.warn(error)}
+    finally{if(web.current===view) view.injectJavaScript('window.finishPeople();true;')}
+  }
   async function loadAssets(){
     const view=web.current;
     if(!view || loaded.current===view || !allowed.current) return;
     loaded.current=view;
-    const send=code=>{if(web.current===view) view.injectJavaScript(code+';true;')};
+    const job=identity.current;
+    const send=code=>{if(web.current===view && identity.current===job) view.injectJavaScript(code+';true;')};
+    job.view=view;job.send=send;
     try{
       send("modelLine.textContent='Loading face model'");
       const assets = [
@@ -240,23 +294,17 @@ function Milo(){
           bytes = await new File(asset.localUri).base64();
         }
         for(let j=0;j<bytes.length;j+=65536){
-          if(web.current!==view) return;
+          if(web.current!==view || job!==identity.current) return;
           send(`window.parts[${i}].push('${bytes.slice(j,j+65536)}')`);
           await new Promise(resolve=>setTimeout(resolve,16));
         }
       }
       send('window.loadModel()');
       await sendHands(view,false);
-      try{
-        const asset=await Asset.fromModule(require('./generated/person.milodata')).downloadAsync();
-        const bytes=await new File(asset.localUri).base64();
-        for(let j=0;j<bytes.length;j+=131072){
-          if(web.current!==view) return;
-          send(`window.personParts.push('${bytes.slice(j,j+131072)}')`);
-          await new Promise(resolve=>setTimeout(resolve,16));
-        }
-      }finally{send('window.finishPeople()')}
-      await loadIdentity(view,send);
+      if(identity.current===job){
+        job.ready=true;
+        if(job.requested) requestIdentity();
+      }
     } catch(error){
       send("modelLine.textContent='Model unavailable'");
       console.warn(error);
@@ -267,8 +315,27 @@ function Milo(){
   const denied=access==='denied' || blocked;
   return <View style={{flex:1,backgroundColor:'black'}}>
     <StatusBar hidden/>
-    {native && <NativeFeed key={native.id} videoMode={videoMode} photoCamera={photoCamera} request={native} web={web} cameraInterval={cameraInterval}/>}
-    <WebView ref={web} source={source} style={{backgroundColor:'black'}}
+    {native && <NativeFeed key={native.id} videoMode={videoMode} photoCamera={photoCamera} request={native} framePending={framePending} web={web} cameraInterval={cameraInterval}/>}
+    <WebView key={pageKey} ref={web}
+      onRenderProcessGone={()=>{
+        clearTimeout(cameraTimer.current);
+        ready.current=false;
+        identity.current=loaded.current=null;
+        movement.current?.(false);
+        mic.current.background();
+        alerts.current?.disarm();
+        lockConfiguration();
+        setNative(null);
+        setCameraReady(false);
+        // Never restart remote sharing or repeatedly reload a failing renderer.
+        const now=Date.now();
+        if(now-lastRecovery.current<60000){
+          ToastAndroid.show('Milo ran out of rendering resources. Reopen Milo.',ToastAndroid.LONG);
+          return;
+        }
+        lastRecovery.current=now;
+        setPageKey(key=>key+1);
+      }} source={source} style={{backgroundColor:'black'}}
       onLoad={()=>{
         console.info('[Milo] configuration locked · camera page loaded');
         lockConfiguration();
@@ -276,6 +343,7 @@ function Milo(){
         mic.current.reset();
         cameraInterval.current=100;
         ready.current=true;
+        movement.current?.(active.current);
         const page=web.current;
         effects?.prepareReactions?.().then(()=>{
           if(page===web.current) page?.injectJavaScript('window.nativeReactions=true;true;');
@@ -285,10 +353,15 @@ function Milo(){
         greetings.current(sendGreetings);
         syncBattery();
         loaded.current=null;
+        identity.current={requested:false,started:false,ready:false};
         syncCamera();
         if(!busy.current && active.current) mic.current.foreground();
       }}
       onMessage={({nativeEvent:{data}})=>{
+        if(data.startsWith('frame:')){
+          if(framePending.current===data.slice(6)) framePending.current=null;
+          return;
+        }
         if(data.startsWith('cue:')){
           if(active.current && effects?.playReaction){
             const [,name,volume]=data.split(':');
@@ -296,6 +369,8 @@ function Milo(){
           }
           return;
         }
+        if(data==='model:people') return loadPeople();
+        if(data==='model:identity') return requestIdentity();
         if(data==='model:handFallback') return sendHands(web.current,true);
         if(data.startsWith('live:')) return alerts.current?.liveSignal(data.slice(5));
         if(data==='config:lock') return lockConfiguration();
@@ -339,7 +414,8 @@ function Milo(){
         }
         if(data.startsWith('[Milo]')){
           console.info(data);
-          if(data==='[Milo] preview ready') loadAssets();
+          if(data==='[Milo] preview ready'){setCameraReady(true);loadAssets()}
+          if(data==='[Milo] camera closed') setCameraReady(false);
           if(data==='[Milo] sleeping') cameraInterval.current=225;
           if(data==='[Milo] standby') cameraInterval.current=500;
           if(data==='[Milo] awake' || data==='[Milo] release native') cameraInterval.current=100;
@@ -355,7 +431,7 @@ function Milo(){
       mediaPlaybackRequiresUserAction={false} overScrollMode="never" scrollEnabled={false}/>
     <MediaControls web={web} hidden={configuring}/>
     {showPower && powerStatus && <ChargingIndicator status={powerStatus}/>}
-    <TelegramAlerts showPower={showPower && !!powerStatus} liveMic={live} setVideoMode={setVideoMode} bridge={alerts} web={web} active={active} cameraAvailable={!!native && cameraOn.current} camera={photoCamera}/>
+    <TelegramAlerts showPower={showPower && !!powerStatus} liveMic={live} setVideoMode={setVideoMode} bridge={alerts} web={web} active={active} cameraAvailable={cameraReady && allowed.current && cameraOn.current} camera={photoCamera}/>
     <ConfigurationPassword control={password} active={active} onUnlock={unlockConfiguration}/>
     {cameraOn.current && denied && configuring && <View style={{position:'absolute',bottom:14,left:12,right:'41%',alignItems:'center'}}>
       <Pressable accessibilityRole="button" style={{backgroundColor:'#62f1cf',padding:14,borderRadius:24}}
