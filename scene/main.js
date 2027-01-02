@@ -29,9 +29,11 @@ function pointAt(e){
   target.x=clamp(e.clientX/canvas.clientWidth*2-1);
   target.y=clamp(e.clientY/innerHeight*2-1);
 }
+let wakeTap=false;
 canvas.oncontextmenu=e=>e.preventDefault();
 canvas.onpointerdown=e=>{
   if(!e.isPrimary) return;
+  wakeTap=rest.asleep;
   wake(performance.now());
   searchStart=-Infinity;
   down=e;
@@ -57,6 +59,13 @@ canvas.onpointermove=e=>{
 canvas.onpointerup=e=>{
   if(!down || e.pointerId!==down.pointerId) return;
   clearTimeout(holdTimer);
+  if(wakeTap && !touching){
+    down=null;
+    pointAt(e);
+    target.mood='neutral';
+    until=manualUntil=rest.woke+wakeDuration;
+    return;
+  }
   if(!touching){
     pointAt(e);
     if(touchReader.tap(e.clientX,e.clientY,e.timeStamp,canvas.clientHeight)){
@@ -119,16 +128,18 @@ function frame(now){
   voiceFrame(now);
   const deliberate=reactionPose(now);
   syncPreviewButton();
-  const primary=livingPose(now,deliberate) || deliberate || restPose(now) || dancePose(now,dt,blink) || batteryIdle(now,dt,blink);
+  const primary=window.capturingTask || voicePending ?
+    {lookWeight:1,lookX:0,lookY:-.09,smile:.12,startled:.36} : livingPose(now,deliberate) || deliberate || restPose(now) || dancePose(now,dt,blink) || batteryIdle(now,dt,blink);
   updateDaytime(now);
   const pose=primary || weatherPose(expressMood(daytimeIdle(now,blink),now),now);
   animationVoice(now,pose,blink);
   if(reaction?.preview){
     paintEyes(c,canvas.width,canvas.height,0,0,pose.previewMood||previewNeutral,0,now,pose);
   }else paintEyes(c,canvas.width,canvas.height,x,y,weights,blink,panel.hidden?now:0,pose);
-  if(pose?.dance) drawNotes(c,canvas.width,canvas.height,pose);
+  if(window.capturingTask || voicePending) drawListening(c,canvas.width,canvas.height,now,dt);
+  else if(pose?.dance) drawNotes(c,canvas.width,canvas.height,pose);
   if(pose?.previewSleep) drawSleep(c,canvas.width,canvas.height,pose.previewTime,pose.previewSleep);
-  else if(rest.asleep || now-rest.woke<170) drawSleep(c,canvas.width,canvas.height,now);
+  else if(rest.asleep || now-rest.woke<430) drawSleep(c,canvas.width,canvas.height,now);
   if(rest.standby || pose?.dim){
     // Leave a dim still frame on the canvas. Only wake or resize redraws it.
     c.fillStyle='rgba(0,0,0,.58)';
@@ -140,3 +151,76 @@ function frame(now){
 }
 resumeDrawing();
 
+
+window.planReaction=(kind,line)=>{
+  if(!['Hello','Hand heart'].includes(kind) || frozen) return;
+  const now=performance.now();
+  wake(now);
+  if(reactTo(kind,now)) reaction.plan=line||(kind==='Hand heart'?'Complete':'Progress');
+};
+
+// Replies use bundled recordings. Only a known intent crosses the bridge.
+window.assistantReply=line=>{
+  const fallback={Checking:'curious',Saved:'happy',Scheduled:'happy','What time':'curious',
+    Unable:'sad',Retry:'curious',Ready:'hello',Hello:'hello'};
+  if(!Object.prototype.hasOwnProperty.call(fallback,line)) return;
+  const now=performance.now();
+  wake(now);
+  searchStart=-Infinity;
+  const sad=line==='Unable'||line==='Retry';
+  target={x:0,y:0,mood:sad?'sad':line==='What time'?'surprise':'happy'};
+  manualUntil=until=now+1600;
+  playCue(window.auditionCue?.(line,fallback[line])||fallback[line],true);
+};
+window.dictating=value=>{
+  window.capturingTask=value;
+  voiceStrength=voiceEnergy=0;
+  if(value){
+    if(listening) finishListening();
+    if(keywordReady) keywordWorker.postMessage('reset');
+    if(frozen) freezeButton.click();
+    stopCue();
+    reaction=null;
+    searchStart=-Infinity;
+    const now=performance.now();
+    wake(now);
+    rest.woke=-Infinity;
+    target={x:0,y:-.1,mood:'surprise'};
+    manualUntil=until=now+700;
+    report('music:duck');
+  }else{
+    wakeGuard=performance.now()+900;
+    report('music:restore');
+  }
+  meterStatus();
+};
+
+window.thinking=value=>{
+  voicePending=window.voiceThinking=value;
+  if(!value) wakeGuard=performance.now()+700;
+  meterStatus();
+};
+
+// A soft, symmetric meter below the eyes, followed by three travelling dots.
+function drawListening(ctx,w,h,now,dt){
+  const unit=Math.min(w/24,h/13);
+  voiceEnergy+=(voiceStrength-voiceEnergy)*(1-Math.exp(-dt/85));
+  ctx.save();
+  ctx.translate(w/2,h*.875);
+  const count=window.capturingTask?4:1;
+  for(let i=-count;i<=count;i++){
+    const pulse=.5+.5*Math.sin(now/165-i*.93);
+    const width=unit*.25;
+    const height=width+(count===1?0:unit*(1-Math.abs(i)*.17)*(.22+pulse*.38+voiceEnergy*(.6+pulse*.84)));
+    const y=count===1?-pulse*unit*.24:0;
+    ctx.strokeStyle=i===0?'#dcfff9':'#65f5dc';
+    ctx.globalAlpha=.58+.42*pulse;
+    ctx.beginPath();
+    ctx.lineCap='round';
+    ctx.lineWidth=width;
+    ctx.moveTo(i*unit*.48,y-(height-width)/2);
+    ctx.lineTo(i*unit*.48,y+(height-width)/2+.01);
+    ctx.stroke();
+  }
+  ctx.restore();
+}

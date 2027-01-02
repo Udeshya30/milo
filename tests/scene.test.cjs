@@ -134,9 +134,9 @@ test('mic autostarts, pauses, resumes and respects explicit off after reload',as
     release(){}
   }
   const source=read('Microphone.js').replace(/^import .*$/gm,'').replace('export function','function');
-  const mic=new Function('createSoundDetector','fromByteArray','File','Paths','AudioModule','getRecordingPermissionsAsync',
+  const mic=new Function('utterance','createSoundDetector','fromByteArray','File','Paths','AudioModule','getRecordingPermissionsAsync',
     'requestRecordingPermissionsAsync',source+';return microphone')(
-    createSoundDetector,bytes=>Buffer.from(bytes).toString('base64'),File,{}, {AudioStream},async()=>({granted:grants>0,canAskAgain:true}),async()=>{grants++;return {granted:true}});
+    require('../planner/speech.js').utterance,createSoundDetector,bytes=>Buffer.from(bytes).toString('base64'),File,{}, {AudioStream},async()=>({granted:grants>0,canAskAgain:true}),async()=>{grants++;return {granted:true}});
   const active={current:true};
   const interval={current:100},sent=[];
   const web={current:{injectJavaScript:code=>sent.push(code)}};
@@ -150,6 +150,12 @@ test('mic autostarts, pauses, resumes and respects explicit off after reload',as
   await control.foreground();
   assert.equal(captures,1);
   assert.equal(grants,1);
+  const controller=new AbortController();
+  const recording=control.capture(controller.signal);
+  buffer({data:new Int16Array(1600).buffer,sampleRate:16000});
+  assert.ok(sent.at(-1).startsWith('window.inputLevel('));
+  controller.abort();
+  await assert.rejects(recording,/cancelled/);
   await control.message('ready');
   const input=new Int16Array(1600);
   const sample=()=>buffer({data:input.buffer,sampleRate:16000});
@@ -165,8 +171,17 @@ test('mic autostarts, pauses, resumes and respects explicit off after reload',as
     interval.current=period;
     sent.length=0;
     input.fill(0);sample();
+    if(period===225){
+      for(let i=0;i<5;i++) sample();
+      assert.ok(!sent.some(line=>line.startsWith('window.micAudio(')));
+    }
     assert.ok(!sent.includes("window.soundActivity();true;"));
     input[12]=6000;sample();
+    if(period===225){
+      const burst=Buffer.from(sent.at(-1).split("'")[1],'base64');
+      assert.equal(burst.length,4*input.byteLength);
+      assert.equal(burst.readInt16LE(3*input.byteLength+24),6000);
+    }
     assert.match(sent.at(-2),/^window\.soundActivity\((true)?\);true;$/);
     assert.ok(sent.at(-1).startsWith('window.micAudio('));
   }
@@ -190,10 +205,112 @@ test('camera, model, gaze and touch',async t=>{
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,250))});
   const generated=name=>JSON.parse(read('generated/'+name+'.js').slice(15).trim().slice(0,-1));
-  const html=read('index.js').split('html: `')[1].split('`')[0].replace('${scene}',()=>generated('scene'));
+  const html=read('index.js').split('html: `')[1].split('`')[0].replace('${scene}',()=>generated('scene')).replace('${audition}',()=>generated('audition'));
   await page.addInitScript(()=>{window.messages=[];window.ReactNativeWebView={postMessage:m=>messages.push(m)}});
   await page.route('https://milo.invalid/',route=>route.fulfill({contentType:'text/html',body:html}));
   await page.goto('https://milo.invalid/');
+  assert.equal(await page.evaluate(()=>window.auditionCue('Tickle','laugh')),'laugh');
+  await page.evaluate(()=>{window.setConfiguration(true);spokenMode.click();window.nativeReactions=true});
+  assert.ok(await page.evaluate(()=>{
+    document.getElementById('voiceTest').click();
+    if(messages.at(-1)!=='planner:test') return false;
+    window.voiceTrace({step:'Mic',stage:'Listening',busy:true,mode:'OpenAI',enabled:true});
+    window.voiceTrace({canSend:true});
+    const send=document.getElementById('voiceSend');
+    if(send.hidden) return false;
+    send.click();
+    if(messages.at(-1)!=='planner:finishTest') return false;
+    window.voiceTrace({step:'AI',transcript:'buy <milk>',stage:'Asking OpenAI…'});
+    if(!send.hidden || !document.getElementById('voiceTiming').textContent.includes('Mic')) return false;
+    const text=document.getElementById('voiceText');
+    if(text.textContent!=='Heard “buy <milk>”' || text.children.length) return false;
+    document.getElementById('voiceTest').click();
+    if(messages.at(-1)!=='planner:stopTest') return false;
+    window.voiceTrace({stage:'Voice failed',error:true,busy:false,result:'No speech heard.'});
+    if(document.getElementById('voiceStage').dataset.error!=='true') return false;
+    window.setConfiguration(false);
+    window.voiceTrace({transcript:'stale'});
+    window.setConfiguration(true);
+    return !text.textContent && !document.getElementById('voiceResult').textContent;
+  }));
+  assert.ok(await page.evaluate(()=>{
+    for(const line of ['Checking','Ready','Saved','Scheduled','What time','Unable','Retry','Hello']){
+      window.assistantReply(line);
+      if(!cueAudio || ![chosen,'Alt1','Alt2'].some(p=>cueAudio.src===cueURLs.get(p+line))) return false;
+    }
+    stopCue();
+    for(const intent of ['tasks','reminder','showPlan']){
+      runCommand(intent,intent);
+      if(messages.at(-1)!=='planner:'+intent) return false;
+    }
+    return true;
+  }));
+  assert.equal(await page.evaluate(()=>window.auditionCue('Tickle','laugh')),'PipTickle');
+  assert.equal(await page.evaluate(async()=>{
+    const ctx=new AudioContext();
+    const keys=Object.keys(cueMP3).filter(k=>/^(Pip|Buddy|Alt[12])/.test(k));
+    try{
+      for(const key of keys){
+        const bytes=Uint8Array.from(atob(cueMP3[key]),c=>c.charCodeAt(0));
+        const decoded=await ctx.decodeAudioData(bytes.buffer);
+        if(decoded.duration<.15 || decoded.duration>cueDuration[key]/1000+.1) throw Error(key);
+      }
+      return keys.length===lineButtons.size*4 && [...lineButtons.keys()].every(k=>['Pip','Buddy','Alt1','Alt2'].every(prefix=>cueMP3[prefix+k]));
+    }finally{await ctx.close()}
+  }),true);
+  for(const voice of ['Pip','Buddy']){
+    await page.evaluate(value=>chooseVoice(value),voice);
+    assert.ok(await page.evaluate(()=>{
+      for(const kind of lineButtons.keys()){
+        let last;
+        for(let cycle=0;cycle<4;cycle++){
+          const heard=new Set();
+          for(let i=0;i<3;i++){
+            const key=nextVariation('test:'+kind);
+            if(key===last) return false;
+            last=key;
+            heard.add(key);
+          }
+          if(heard.size!==3) return false;
+        }
+      }
+      return true;
+    }));
+    assert.ok(await page.evaluate(()=>{
+      for(const [kind,sound] of Object.entries({Yawn:'sigh',Sneeze:'poke',Sigh:'sigh',Huff:'poke',
+        Blink:'blink',Wink:'wink',Sleep:'sleep',Dream:'sleep',Stretch:'wake',Standby:'sleep',
+        Wake:'wake',Idle:'calm',neutral:'calm'})){
+        if(lineButtons.has(kind) || window.auditionCue(kind,sound)!==sound) return false;
+        playCue(window.auditionCue(kind,sound),true);
+        if(messages.at(-1)!=='cue:'+sound+':0.65') return false;
+      }
+      return true;
+    }));
+    for(const kind of ['Hello','Tickle','Poke','Complete','Reminder']){
+      await page.evaluate(key=>tryVoice(key),kind);
+      await page.waitForFunction(([speaker,key])=>cueAudio?.currentTime>0 &&
+        [speaker,'Alt1','Alt2'].some(prefix=>cueAudio.src===cueURLs.get(prefix+key)),
+        [voice,kind],{timeout:3500});
+    }
+  }
+  await page.evaluate(()=>{
+    window.setConfiguration(true);
+    auditionPanel.open=true;
+    playAll.click();
+  });
+  await page.waitForFunction(()=>window.voiceTour && hint.textContent==='Buddy · Tickle',null,{timeout:5000});
+  assert.ok(await page.evaluate(()=>{
+    soundsMode.click();
+    window.setConfiguration(false);
+    return !window.voiceTour && !cueAudio && window.auditionCue('Pet','purr')==='purr';
+  }));
+  await page.reload();
+  assert.equal(await page.evaluate(()=>window.auditionCue('Pet','purr')),'purr');
+  await page.evaluate(()=>{cueToggle.click();spokenMode.click()});
+  await page.reload();
+  assert.deepEqual(await page.evaluate(()=>[cuePrefs.on,chosen,window.auditionCue('Pet','purr')]),[false,'Buddy','BuddyPet']);
+  await page.evaluate(()=>{soundsMode.click();cueToggle.click()});
+  await page.reload();
   assert.ok(await page.evaluate(()=>!identityRequested && !messages.includes('model:identity')));
   // A relaxed evening eye should rise at the center, even at maximum droop.
   assert.ok(await page.evaluate(()=>{
@@ -739,12 +856,12 @@ test('camera, model, gaze and touch',async t=>{
     ctx.drawImage(testFrame,0,0);
     ctx.fillStyle='white';ctx.fillRect(26,42,21,38);
     nativeHandler.draw(movement);
-    const result=[rest.asleep,inferences,target.x<0,restPose(performance.now()+300).close];
+    const result=[rest.asleep,inferences,target.x<0,restPose(rest.woke+425).close];
     detector=savedDetector;
     nativeHandler.draw(testFrame);
     return result;
   });
-  assert.deepEqual(wakeResult,[false,2,true,0]);
+  assert.deepEqual(wakeResult,[false,2,true,.47]);
   assert.ok(await page.evaluate(()=>{
     // A live camera sample with a stationary face must suppress the idle dance.
     const original=detector,prev={...dance};
@@ -793,7 +910,7 @@ test('camera, model, gaze and touch',async t=>{
   await page.waitForFunction(()=>messages.includes('mic:ready'),null,{timeout:6000});
   await page.evaluate(()=>{
     micStatus('Mic on');
-    // Keyword detection is active only when awake.
+    // Exercise legacy short commands with hands-free dictation disabled.
     rest.asleep=false;
     setConfiguration(false);
   });
@@ -837,6 +954,36 @@ test('camera, model, gaze and touch',async t=>{
       assert.ok(await page.evaluate(()=>messages.includes('music:next')));
     }
   }
+  assert.ok(await page.evaluate(()=>{
+    if(listening) listenButton.click();
+    stopCue();
+    armVoice(true);
+    rest.asleep=rest.standby=true;
+    wakeGuard=0;
+    wasSleeping=true;
+    callAt=-Infinity;
+    soundActivity();
+    voiceFrame(performance.now());
+    if(echoUntil>performance.now()) return false;
+    window.quietWakeUntil=0;
+    const before=messages.filter(m=>m==='planner:wake').length;
+    keywordWorker.onmessage({data:'wake'});
+    keywordWorker.onmessage({data:'wake'});
+    const once=messages.filter(m=>m==='planner:wake').length===before+1;
+    dictating(true);
+    inputLevel(-28);
+    const t=document.createElement('canvas').getContext('2d');
+    drawListening(t,300,150,300,16);
+    const visible=t.getImageData(0,0,300,150).data.some(n=>n);
+    checkRest(performance.now()+20000,[]);
+    const awake=!rest.asleep && !rest.standby;
+    dictating(false);
+    thinking(true);
+    drawListening(t,300,150,400,16);
+    thinking(false);
+    armVoice(false);
+    return awake && once && visible && !listening;
+  }));
   await page.evaluate(()=>{if(listening)listenButton.click();callAt=-Infinity;callMilo()});
   await page.waitForFunction(()=>!rest.asleep && Number.isFinite(searchStart),null,{timeout:2500});
   assert.equal(await page.evaluate(()=>search(searchStart+400)&&target.x>.6&&search(searchStart+1200)&&target.x<-.6),true);
@@ -847,7 +994,7 @@ test('camera, model, gaze and touch',async t=>{
   await page.evaluate(()=>micStatus('Mic on'));
   await page.waitForFunction(()=>keywordReady,null,{timeout:5000});
   await page.evaluate(()=>pauseKeyword());
-  assert.equal(await page.locator('#cueToggle').textContent(),'Voice on');
+  assert.equal(await page.locator('#cueToggle').textContent(),'Audio on');
   await page.click('#voiceSamples summary');
   assert.equal(await page.locator('#voiceSamples button').count(),20);
   await page.click('#voiceSamples button:text-is("Angry")');
@@ -869,7 +1016,25 @@ test('camera, model, gaze and touch',async t=>{
   assert.ok(await page.evaluate(()=>!cueAudio && !cuePrefs.on));
   await page.click('#cueToggle');
   await page.evaluate(()=>{stopCue();window.nativeReactions=true;messages.length=0});
-  await page.evaluate(()=>{setConfiguration(false);reaction=null;rest.asleep=rest.standby=true});
+  // A wake tap must not also cycle through moods or become an angry poke.
+  const beforeTap=await page.evaluate(()=>{
+    setConfiguration(false);
+    reaction=null;
+    rest.asleep=rest.standby=true;
+    rest.since=performance.now()-35000;
+    voiceFrame(performance.now());
+    messages.length=0;
+    return demo;
+  });
+  await page.mouse.click(315,230);
+  await page.waitForFunction(()=>messages.some(m=>m.startsWith('cue:wake:')),null,{timeout:1500});
+  assert.deepEqual(await page.evaluate(()=>[
+    demo,rest.asleep,rest.standby,restPose(rest.woke+425).close,
+    restPose(rest.woke+820).close,restPose(rest.woke+900).lift>0,
+    restPose(rest.woke+1700).close>.8,!restPose(rest.woke+wakeDuration),
+    messages.filter(m=>m.startsWith('cue:') && !m.startsWith('cue::')).length
+  ]),[beforeTap,false,false,.47,1,true,true,true,1]);
+  await page.evaluate(()=>{reaction=null;rest.asleep=rest.standby=true});
   await page.mouse.move(270,110);
   await page.mouse.down();
   await page.mouse.move(310,110);

@@ -22,6 +22,22 @@ const scene = 'const cueDuration='+JSON.stringify(durations)+',cueMP3='+JSON.str
   ['eyes','attention','touch','gestures','sleep','daytime','debug','display','personality','familiar','sfaceWorker','sface','greetings','personWorker','alerts','live','voice','reactions','dance','faceWorker','life','movement','tracking','previews','main'].map(file=>fs.readFileSync('scene/'+file+'.js','utf8')).join('\n');
 fs.writeFileSync('generated/scene.js','export default '+JSON.stringify(scene)+';\n');
 
+// Spoken clips use the WebView audio player in both Expo Go and standalone builds.
+// Physical and resting reactions keep Milo's original nonverbal cues in both modes.
+const effectsOnly=new Set(['Yawn','Sneeze','Sigh','Huff','Blink','Wink','Sleep','Dream',
+  'Stretch','Standby','Wake','Idle','neutral']);
+const audition={},lengths={};
+for(const file of fs.readdirSync('audio/audition').filter(f=>f.endsWith('.mp3'))){
+  const name=file.slice(0,-4);
+  if(effectsOnly.has(name.replace(/^(Pip|Buddy)/,''))) continue;
+  const bytes=fs.readFileSync('audio/audition/'+file);
+  audition[name]=bytes.toString('base64');
+  lengths[name]=Math.ceil(bytes.length/8); // mono 64 kbps, including header
+}
+const demo='Object.assign(cueMP3,'+JSON.stringify(audition)+');Object.assign(cueDuration,'+JSON.stringify(lengths)+');'+
+  fs.readFileSync('scene/audition.js','utf8');
+fs.writeFileSync('generated/audition.js','export default '+JSON.stringify(demo)+';\n');
+
 // Package the offline keyword worker without runtime code generation.
 const speechRoot='node_modules/pocketsphinx.js/webapp/js/';
 const binary=fs.readFileSync(speechRoot+'pocketsphinx.wasm','base64');

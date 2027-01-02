@@ -14,6 +14,7 @@ internal class ReactionSounds {
   private var pool: SoundPool? = null
   private val samples = mutableMapOf<String, Int>()
   private val ready = mutableSetOf<Int>()
+  private val lastRates = mutableMapOf<Int, Float>()
   private var current = 0
   private var pending: Pair<Int, Float>? = null
 
@@ -59,7 +60,9 @@ internal class ReactionSounds {
     pending = null
     // Also guard delayed loads and the gap between Android playback polls.
     if (media?.isMusicActive == true) return
-    current = audio.play(id, volume, volume, 1, 0, 1f)
+    val rate = listOf(1f, .95f, 1.06f).filter { it != lastRates[id] }.random()
+    lastRates[id] = rate
+    current = audio.play(id, volume, volume, 1, 0, rate)
   }
 
   @Synchronized fun play(name: String, gain: Double) {
@@ -83,6 +86,7 @@ internal class ReactionSounds {
     pool?.release()
     media = null
     pool = null
+    lastRates.clear()
     samples.clear()
     ready.clear()
   }

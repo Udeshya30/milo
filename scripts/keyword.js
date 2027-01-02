@@ -1,12 +1,22 @@
 // Keep wake detection independent of adaptation to the previous command.
 function listen(){
   const config=new Module.Config();
-  config.push_back(['-kws_threshold','1e-17']);
-  config.push_back(['-kws_delay','6']);
-  const spotter=new Module.Recognizer(config);
+  // Keep the short-command decoder at its original frame rate. Tune the two
+  // name spotters independently without adding more concurrent decoders.
+  function wakeConfig(rate){
+    const settings=new Module.Config();
+    settings.push_back(['-kws_threshold','1e-18']);
+    settings.push_back(['-kws_delay','6']);
+    settings.push_back(['-frate',String(rate)]);
+    return settings;
+  }
+  const primaryConfig=wakeConfig(87),alternateConfig=wakeConfig(85);
+  const spotter=new Module.Recognizer(primaryConfig);
   let engine=spotter;
   const words=new Module.VectorWords();
   const pronunciations={
+    listen:'L IH S AH N',tasks:'T AE S K S',task:'T AE S K',add:'AE D',make:'M EY K',list:'L IH S T',do:'D UW',
+    remind:'R IY M AY N D',reminder:'R IY M AY N D ER',set:'S EH T',show:'SH OW',my:'M AY',
     milo:'M AY L OW',meelo:'M IY L OW',play:'P L EY',music:'M Y UW Z IH K',some:'S AH M',a:'AH',
     song:'S AO NG',resume:'R IH Z UW M',continue:'K AH N T IH N Y UW',
     gaana:'G AA N AA',chalao:'CH AH L AA AW',stop:'S T AA P',pause:'P AO Z',
@@ -29,7 +39,11 @@ function listen(){
   const primary=ids.get(0);
   check(engine.addKeyword(ids,'MEELO'));
   const alternate=ids.get(0);
-  let wakeId=primary;
+  let direct=false,wakeId=primary,second=null,secondRunning=false;
+  function stop(){
+    check(engine.stop());
+    if(secondRunning){check(second.stop());secondRunning=false}
+  }
   const transitions=new Module.VectorTransitions();
   let states=2;
   const actions=new Map();
@@ -60,14 +74,29 @@ function listen(){
     listening=command;
     if(engine!==spotter) engine.delete();
     engine=command?commandDecoder():spotter;
-    if(!command) check(engine.switchSearch(wakeId));
+    if(!command) check(engine.switchSearch(direct?primary:wakeId));
+    // Use both pronunciations only during hands-free sessions. Release the
+    // extra decoder before loading a manual command grammar on smaller devices.
+    if(direct && !command){
+      if(!second){
+        second=new Module.Recognizer(alternateConfig);
+        check(second.addWords(words));
+        check(second.addKeyword(ids,'MEELO'));
+        check(second.switchSearch(ids.get(0)));
+      }
+      check(second.start());
+      secondRunning=true;
+    }
     check(engine.start());
     frames=index=quiet=heard=energy=0;
   }
   start(false);
   self.onmessage=({data})=>{
     if(typeof data==='string'){
-      check(engine.stop());
+      stop();
+      if(data==='armed') direct=true;
+      if(data==='legacy') direct=false;
+      if(second && (!direct || data==='listen')){second.delete();second=null}
       if(data==='my') wakeId=primary;
       if(data==='mee') wakeId=alternate;
       return start(data==='listen');
@@ -80,6 +109,7 @@ function listen(){
       const rms=Math.sqrt(energy/1600);
       energy=index=0;
       check(engine.process(block));
+      if(secondRunning) check(second.process(block));
       frames++;
       if(frames%10===1) postMessage('processing');
       if(listening){
@@ -89,18 +119,20 @@ function listen(){
           postMessage({partial});
         }
         if(rms>95){heard++;quiet=0}else quiet++;
-        if(frames>=45 || (heard>=2 && quiet>=7)){
-          check(engine.stop());
+        if(frames>=45 || (heard>=2 && quiet>=7) || (frames>=14 && heard<2)){
+          stop();
           const phrase=engine.getHyp().trim().toLowerCase();
           postMessage({phrase,action:heard>=2?actions.get(phrase):undefined});
           start(false);
         }
-      }else if(/MILO|MEELO/.test(engine.getHyp())){
-        check(engine.stop());
-        start(true);
+      }else if(/MILO|MEELO/.test(engine.getHyp()) || (secondRunning && /MEELO/.test(second.getHyp()))){
+        stop();
+        // The keyword spotter matches the name anywhere, including after Hi or Hello.
+        // With dictation armed, skip the short-command grammar entirely.
+        start(!direct);
         postMessage('wake');
       }else if(frames>=600){
-        check(engine.stop());
+        stop();
         start(false);
       }
     }

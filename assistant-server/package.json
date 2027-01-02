@@ -1,0 +1,1 @@
+{"name":"milo-assistant","private":true,"type":"module","scripts":{"start":"node server.js"},"dependencies":{"@microsoft/copilot-sdk":"^2.0.16"}}

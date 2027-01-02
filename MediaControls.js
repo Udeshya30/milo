@@ -6,7 +6,7 @@ const media=requireOptionalNativeModule('MiloViewer');
 const buttons=['previous','toggle','next'];
 const idle={visible:false,playing:false,title:'',flash:''};
 const center={alignItems:'center',justifyContent:'center'};
-const dock={position:'absolute',right:18,bottom:14,alignItems:'flex-end',maxWidth:'46%'};
+const dock={position:'absolute',right:18,marginRight:64,bottom:14,alignItems:'flex-end',maxWidth:'46%'};
 const tray={...center,flexDirection:'row',gap:5,padding:5,borderRadius:42,
   backgroundColor:'#071529',borderWidth:1,borderColor:'#254764',borderTopColor:'#487490'};
 const primary={...center,width:58,height:58,borderRadius:29,backgroundColor:'#57e9d5',

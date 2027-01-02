@@ -88,7 +88,7 @@ A single tap still cycles expressions. Drag to guide the gaze or hold still for 
 
 ## Animation previews
 
-Hold the eyes and open **Animation previews** near the top of Configuration. Tap a button to play or replay an animation. The selected button lights up. Tap another to switch immediately or **Stop preview** to end it early. The **Voice** switch controls reaction sounds. The previews work with the camera and microphone off. They do not change mood scores, start music, or change the weather settings.
+Hold the eyes and open **Animation previews** near the top of Configuration. Tap a button to play or replay an animation. The selected button lights up. Tap another to switch immediately or **Stop preview** to end it early. The **Audio** switch mutes all reactions. The previews work with the camera and microphone off. They do not change mood scores, start music, or change the weather settings.
 
 The eleven groups cover device motion, expressions, touch, sleep and gaze (including dancing), personality, affection, hand gestures, face greetings, battery, time of day and weather.
 
@@ -100,7 +100,7 @@ With Milo open, let the tablet rest briefly before lifting it. A gentle pickup b
 
 ### Automatic personality behaviors
 
-- **Bored** rolls the eyes when a face stays nearby during quiet time. **Lonely** looks around when nobody is visible. **Yawn** precedes sleep. **Dream** adds drifting bubbles and sleepy eye movements before standby. **Stretch** follows a longer nap when Milo wakes without a higher-priority interaction.
+- **Bored** rolls the eyes when a face stays nearby during quiet time. **Lonely** looks around when nobody is visible. **Yawn** precedes sleep. **Dream** adds drifting bubbles and sleepy eye movements before standby. Waking includes a slow peek, a stretch and a sleepy blink. **Stretch** is also available separately in Animation previews.
 - **Shy** responds to a face turned toward the camera for about five seconds. This estimates head direction, not eye contact. **Peekaboo** responds to a face disappearing for roughly one to three seconds and returning. **Excited** greets a return after a longer gap. These use presence, not identity. Personalized greetings take priority.
 - **Startled** responds to sudden large movement after stillness. **Confused** follows motion on alternating sides without a visible face. **Sneeze** happens occasionally while awake. For **Dizzy**, drag in a wide loop covering more than three screen heights in under 2.5 seconds, then release. Petting and tickling take priority.
 
@@ -132,9 +132,10 @@ In release builds, later holds require the password. Five incorrect attempts sta
 
 The three switches at the top remember their settings across restarts.
 
-- **Camera** releases the camera and stops tracking, motion wake, Telegram monitoring, remote commands and live viewing. Turning it back on resumes tracking. Re-enable Telegram monitoring separately.
+- **Camera** releases the camera and stops tracking, motion wake, Telegram monitoring, camera commands and live viewing. Task sync is separate. Turning it back on resumes tracking. Re-enable Telegram monitoring separately.
 - **Mic** stops microphone capture, sound wake, voice commands and outgoing live audio.
-- **Voice** mutes Milo’s reaction sounds independently of the microphone and music.
+- **Sounds / Voice** selects original effects (default) or spoken reactions. **Voice options** lets you choose Pip or Buddy and preview the lines. Each spoken reaction shuffles through three lines before starting another round. Tap the same preview repeatedly to hear them. Wordless effects vary slightly in pitch and speed. Milo remembers your mode and speaker across restarts. Both modes use the original effects for yawns, sneezes, sighs, huffs, blinks, winks, idle and neutral expressions, sleep, dreams, stretching, standby and waking. Try these under **Animation previews**.
+- **Audio** mutes both modes independently of the microphone and music.
 
 With both inputs off, tap the screen to wake Milo.
 
@@ -163,15 +164,17 @@ The camera compares small frames for movement. While awake, separate workers est
 | Standby | 45 seconds total inactivity | One dim still frame, hidden camera preview and roughly two motion checks per second on the live feed. The slower still-image fallback targets one per second. |
 | Background | Leave the app | Release the camera and microphone. Neither can wake Milo in the background. |
 
-The loaded models stay in memory to avoid a long restart. Standby is an app mode. The display and camera sensor stay on so that someone walking past silently can wake Milo. The reduced rate applies to frame processing, not necessarily to the physical sensor. Very brief movements between samples can be missed. Touch the eyes to wake immediately. Change quietPeriod and standbyAfter in scene/sleep.js to adjust the timers.
+The loaded models stay in memory to avoid a long restart. Standby is an app mode. The display and camera sensor stay on so that someone walking past silently can wake Milo. The reduced rate applies to frame processing, not necessarily to the physical sensor. Very brief movements between samples can be missed. A single tap starts the wake animation without changing the expression. Moving your finger still lets you pet or tickle Milo. Change quietPeriod and standbyAfter in scene/sleep.js to adjust the timers.
 
 ## Listening and playback
 
 Grant Android microphone access once. Tap **Mic on** to disable it. Milo remembers that choice until you tap **Mic off**. While sleeping, the microphone checks for sounds above the room noise and forwards speech locally as the eyes wake. While awake, saying “Milo” or “Hello Milo” can also trigger a search. The camera guides the eyes toward a visible person or movement. The microphone cannot locate the source.
 
-Audio samples are processed locally and never saved or sent to a server. See scene/soundWake.js, scripts/keyword.js and THIRD_PARTY_NOTICES.txt.
+Wake-word and sound detection process audio locally. Optional Expo voice sends command clips to OpenAI after you enable it. Live viewing can also share audio when explicitly enabled. See scene/soundWake.js, scripts/keyword.js and THIRD_PARTY_NOTICES.txt.
 
-In **Configuration → Milo’s voice**, use **Try giggle** for a sample or expand **Preview reactions** to try each sound. The voice starts on at 65%. Tap the volume button to cycle through 100%, 35% and 65%. **Voice off** mutes reactions independently of microphone input, music and sound wake. Preferences are saved on the device.
+In Voice mode, idle hearts and mood animations stay silent. Gaze can still follow moving objects. To speak a curious line on arrival, Milo needs at least three distinct face detections spanning 450 ms. The line has a one-minute cooldown. Faint sounds still reach the local name detector. General sound wake requires a sustained rise over room noise or a loud peak.
+
+In **Configuration → Reaction audio**, use **Try giggle** for a sample or expand **Preview reactions** to try each sound. Audio starts on at 65%. Tap the volume button to cycle through 100%, 35% and 65%. **Audio off** mutes reactions independently of microphone input, music and sound wake. Preferences are saved on the device.
 
 Tickle by quickly rubbing left and right. Keep rubbing to alternate between two giggles. Slow forehead strokes prompt a soft hum, three quick pokes trigger the angry face and a low double hum, and taps, gestures, face greetings, expression changes, power events, sleep and waking have their own responses. For a longer hum, keep stroking. Lifting your finger or holding still lets the current sound finish without starting another. Other gestures play once. A facial expression that changes mid-sound waits for the previous clip to finish, and only the latest expression plays. Blinks get a soft, short hum. Searching and other continuous animations can play a cue when they start. Dancing is silent. Active interactions take priority over idle sounds.
 
@@ -188,6 +191,74 @@ Say **My-lo**, wait for **Listening…**, then speak one short command. Tap **My
 
 For optional speech regression tests use mono 16 kHz signed 16-bit WAV files. Set NEXT_FIXTURE to a “next song” clip and WAKE_FIXTURE to a wake clip. Set EXPECT_NEXT=1 for a wake clip with a pause and “next song”, or MEELO=1 to test the alternate pronunciation.
 
+
+### Local task assistant
+
+Choose **Audio on → Voice** for spoken replies. Preview them under **Voice options → Assistant**. Sounds mode keeps the nonverbal effects. Replies come from local recordings. Local command mode requires no account. Both modes use prerecorded clips.
+
+Open **My plan** using the checklist. Type a command and tap **Ask Milo**. The same parser runs in Expo Go and Android. Examples include “Hi Milo”, “Make a list buy milk and call Rahul by 6 pm”, “Show my tasks” and “Remind me to stretch in ten minutes”. When Milo asks for a time, answer with “at 6 pm” or “in five minutes”. Use **Add** for ordinary free-form task titles. List mode treats commas and “and” as item separators. Check the saved items and times, especially for ambiguous speech.
+
+On a new standalone Android build, **Speak** uses the Android on-device recognizer. It requires Android 12 or later, a supported recognition service, an installed English language model, and Milo’s microphone enabled. Standalone Android dictation has no network transcription fallback. Expo Go lacks this native module.
+
+Tap the mint microphone under the checklist in the bottom-right corner to speak immediately. Wait for the animated bars, say your request, and pause. In Expo Go, tap the square to send early or hold it to cancel. The × button cancels a pending request. The first Expo Go voice request asks for permission to use OpenAI transcription for the session.
+
+For hands-free use in Expo Go, open **Configuration → Voice diagnostics → Enable hands-free** once each session. Close Configuration to make real changes. Say “Milo”, “Hi Milo” or “Hello Milo” and wait for the mint bars under the eyes before dictating. Three dots indicate processing. Both My-lo and Mee-lo pronunciations are active during hands-free use. For a missing reminder time, Milo listens once more after its prompt. Say “cancel” to abort. “Milo, show my tasks” opens the list. Wake-word detection uses the existing limited offline vocabulary. A whole request spoken without a pause after the trigger may be missed. Closing the panel or backgrounding cancels dictation. The existing Telegram sync setting still applies to saved tasks. Turn it off to keep the list entirely on this tablet.
+
+### Voice diagnostics
+
+Hold the eyes to open **Configuration → Voice diagnostics**. Tap **Test voice**, allow transcription if asked, then speak after **Listening** appears. The meter shows live microphone activity. In Expo Go, a timer shows how long Milo has recorded. If the room is noisy or the voice indicator stays quiet, tap **Send now** after speaking to finish the clip manually. After a short pause the panel shows the transcript, processing times, interpreted request and response or failure. Wake phrases can also be tested here after enabling voice. This is a preview. It uses the configured speech and AI services and can play a reply, but does not save tasks. **Clear** removes the last result. Closing Configuration cancels the test and clears the panel. Use **My plan** for actual reminders.
+
+### Expo Go testing
+
+Set `EXPO_PUBLIC_MILO_OPENAI_KEY` in `.env.development.local` in the project root and fully reload Expo Go. **My plan** shows **OpenAI · Expo env**. Use **AI settings → Test connection** or **Ask Milo**. The temporary key takes precedence over saved settings without replacing them. Clear it and reload to restore the saved settings. Use a temporary low-limit key on trusted Wi-Fi because anyone who can download the development bundle can read it. Keep this file out of Git.
+
+### Direct AI on the tablet
+
+Hold Milo’s eyes and open **Configuration → AI settings**, or use **My plan → AI settings**. Paste an [OpenAI API key](https://platform.openai.com/api-keys) and tap **Test & save**. Milo makes a small test request without planner data before saving the key in Expo SecureStore. Expo Go and a standalone APK have separate storage, so enter it once in each. No helper computer or pairing is required for OpenAI.
+
+In Expo Go, open **My plan → Speak → Enable & listen** with the microphone enabled. Wait for **Listening on this tablet**, speak a request, then pause. While enabled, just say “Milo” and wait for the mint bars. The name is detected locally. The following speech is sent for transcription. Use **Disable voice** to stop, or reload Expo Go. The wake word and short trigger are processed locally. OpenAI receives the next command clip (up to 20 seconds) and a time follow-up if needed for transcription. Audio stays in memory on the tablet during capture. Transcription uses API credits. You can also use **Ask Milo** with typed text or keyboard dictation. The standalone app also supports **Speak** on supported Android devices. OpenAI receives the text, intent, pending reminder title and local time. Requests use GPT-5.4 nano through the Responses API with `store: false` and count toward your API usage. Saved tasks and recorded replies stay local unless you enable task sync. **Remove key · Use local** switches back to local commands. Previously saved Gemini credentials are ignored. Saving an OpenAI key replaces them.
+
+### Optional desktop Copilot assistant
+
+1. Install the main app dependencies and run `npm ci --prefix assistant-server` on the computer with Node 24. Run `npm start --prefix assistant-server` once to create `~/.milo-assistant/.env` if missing. Set `COPILOT_GITHUB_TOKEN` there to a PAT with Copilot Requests access. Keep it out of the tablet, Expo variables and source tree.
+2. Run `npm start --prefix assistant-server` again. Keep it running on trusted Wi-Fi. Allow TCP 8788 only on your private network. Paste the full private pairing code for the Wi-Fi address into **My plan → AI settings → Test & save**. The connection check verifies pairing only. Ask a question to check Copilot access. Keep both clocks synchronized.
+3. Try “Could you put groceries on my list and remind me tomorrow at noon to call Mum?” with **Ask Milo** or **Speak**. Check the saved dates. Use keyboard dictation in Expo Go. **＋ Add** bypasses Copilot. **Remove key · Use local** removes the stored connection. Delete `~/.milo-assistant/pairing` and restart the server to revoke all pairings.
+4. For a standalone APK using LAN HTTP, set `MILO_ASSISTANT_LAN_IP` to the computer's private IPv4 address during Android prebuild. Reserve that IP on your router. Without this setting use a trusted HTTPS reverse proxy in front of the bridge and replace the pairing code's origin with the HTTPS origin, retaining the fragment.
+
+Requests and replies use TweetNaCl secretbox with a random shared key stored in SecureStore on the tablet. Treat the pairing code like a password. The bridge and Copilot receive the current request text, pending reminder title if any, intent, and local clock. Milo does not attach raw audio, camera data or your saved list. The keyboard's own dictation service may have separate privacy settings. Copilot may use your quota. Anyone able to use a paired tablet can submit requests.
+
+Copilot can create tasks and reminders, request a missing time, open the list, and answer questions in text. Only fixed recorded cues play aloud. It cannot execute shell commands or control the camera. A failed request never falls back to a local write. Keep Milo open for reminder delivery.
+
+### My plan and Telegram tasks
+
+Tap the checklist above the microphone at the bottom right to add tasks, check them off, snooze, move to tomorrow at 9 am, or delete. The list lives in SQLite on the tablet and survives a restart. Anyone with the tablet can open it without the configuration password.
+
+For two-way access, hold Milo’s eyes and open **Configuration → Telegram · Tasks**. Pair the dedicated bot as described below or check your existing private chat. Tap **Enable task sync**. This gives that chat access to the whole tablet list, including prior items. Camera permission, monitoring and live access are independent. Task sync stays enabled across restarts until turned off or disconnected. Disconnecting keeps the local list. Use only one running copy of Milo with a bot.
+
+Send a message like this to the bot or paste it into My plan.
+
+```
+My tasks for today
+1. Review API changes
+2. Buy groceries
+3. Call Rahul at 6 pm
+```
+
+| Telegram message | Result |
+| --- | --- |
+| `/tasks` | Refresh the list and show action buttons. Earlier messages remain snapshots. |
+| `/add Book tickets` | Add one task |
+| `/done 1 3`, `/undo 1`, `/delete 2` | Use the stable numbers shown in My plan |
+| `Remind me in 1 minute to stretch` | Test delivery on the tablet and in Telegram |
+| `Remind me tomorrow at 6 pm to call Rahul` | Schedule a one-time reminder |
+| `/remind every Monday at 09:00 Send report` | Repeat weekly. Use “every day” for daily reminders. Completing one advances it to the next occurrence. |
+| `/snooze 2 30m`, `/tomorrow 2` | Reschedule a task |
+| `/checkin 4h`, `/checkin off` | Change the follow-up interval or disable it |
+| `/help` | List available commands |
+
+Milo understands supported English patterns locally. Use tablet time and check the confirmed date (day/month) and 24-hour time. Untimed tasks stay open until completed. Check-ins default to three hours, pause from 10 pm to 8 am and stop once everything is complete. Explicit timed reminders can still arrive at night. Send up to 25 items per message, 180 characters each, with up to 300 total including completed items.
+
+Keep Milo open in the foreground, even if its eyes are asleep. There is no always-on server. Android suspension, closing the app or losing connectivity can delay delivery. On return Milo checks overdue tasks and retries queued reminder alerts. Telegram may discard older incoming messages during a prolonged outage. Confirm changes with `/tasks`. When testing in Expo Go, the installed APK has its own separate credentials and task list.
 
 ### Telegram photos
 

@@ -21,12 +21,13 @@ import {microphone} from './Microphone';
 import modules from './generated/modules';
 import scene from "./generated/scene";
 
+import audition from './generated/audition';
 const source = {
   baseUrl: 'https://milo.invalid/',
   html: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; connect-src blob:; media-src blob:; img-src data:; worker-src blob:">
   <style>*{margin:0;background:black;overflow:hidden;touch-action:none}canvas{display:block}</style>
-  <canvas></canvas><script>${scene}</script>`
+  <canvas></canvas><script>${scene}</script><script>${audition}</script>`
 };
 
 
@@ -58,6 +59,7 @@ function Milo(){
   function sendGreetings(profiles,message){
     web.current?.injectJavaScript('window.loadGreetings?.('+JSON.stringify(profiles)+','+JSON.stringify(message)+');true;');
   }
+  const assistant=useRef(null);
   const alerts=useRef(null),photoCamera=useRef(null);
   const password=useRef(null),unlocked=useRef(false);
   const [powerStatus,setPowerStatus]=useState(null);
@@ -397,6 +399,22 @@ function Milo(){
           return;
         }
         if(data==='camera:on' || data==='camera:off') return setCamera(data==='camera:on');
+        if(['planner:wake','planner:ask','planner:tasks','planner:reminder','planner:showPlan'].includes(data)){
+          if(active.current) assistant.current?.(data.slice(8),unlocked.current);
+          return;
+        }
+        if(['planner:armVoice','planner:test','planner:finishTest','planner:stopTest','planner:clearTest','planner:voiceOff'].includes(data)){
+          if(active.current && unlocked.current) assistant.current?.(data.slice(8),true);
+          return;
+        }
+        if(data==='planner:ai'){
+          if(active.current && unlocked.current) assistant.current?.('settings');
+          return;
+        }
+        if(data==='planner:settings'){
+          if(active.current && unlocked.current) alerts.current?.open(true);
+          return;
+        }
         if(data==='alerts:open'){
           if(cameraOn.current && active.current && unlocked.current) alerts.current?.open();
           return;
@@ -410,6 +428,7 @@ function Milo(){
         if(data.startsWith('music:')) return player.current?.command(data.slice(6));
         if(data.startsWith('mic:')){
           mic.current.message(data.slice(4));
+          if(data==='mic:ready') assistant.current?.('syncWake');
           return;
         }
         if(data.startsWith('[Milo]')){
@@ -431,7 +450,8 @@ function Milo(){
       mediaPlaybackRequiresUserAction={false} overScrollMode="never" scrollEnabled={false}/>
     <MediaControls web={web} hidden={configuring}/>
     {showPower && powerStatus && <ChargingIndicator status={powerStatus}/>}
-    <TelegramAlerts showPower={showPower && !!powerStatus} liveMic={live} setVideoMode={setVideoMode} bridge={alerts} web={web} active={active} cameraAvailable={cameraReady && allowed.current && cameraOn.current} camera={photoCamera}/>
+    <TelegramAlerts assistant={assistant} capture={(signal,progress)=>mic.current.capture(signal,progress)} finishCapture={()=>mic.current.finishCapture()} dictate={effects?.dictate?()=>mic.current.dictate(effects):null}
+      cancelDictation={()=>effects?.cancelDictation?.()} configuring={configuring} showPower={showPower && !!powerStatus} liveMic={live} setVideoMode={setVideoMode} bridge={alerts} web={web} active={active} cameraAvailable={cameraReady && allowed.current && cameraOn.current} camera={photoCamera}/>
     <ConfigurationPassword control={password} active={active} onUnlock={unlockConfiguration}/>
     {cameraOn.current && denied && configuring && <View style={{position:'absolute',bottom:14,left:12,right:'41%',alignItems:'center'}}>
       <Pressable accessibilityRole="button" style={{backgroundColor:'#62f1cf',padding:14,borderRadius:24}}

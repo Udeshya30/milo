@@ -14,7 +14,7 @@ function start(saved={}){
     const panel={hidden:true};let manualUntil=0,searchStart=-Infinity,target={mood:'neutral'},rest={asleep:false};
     const performance={now:()=>now},playbackActive=()=>false;
     ${source}
-    return {cueMap,rest,target,tappedMood,animate(t,pose,blink=0){now=t;animationVoice(t,pose,blink)},contact(value){touching=value;down=value?{}:null},frame(t,r){now=t;reaction=r;voiceFrame(now)},get echo(){return echoUntil}};
+    return {cueMap,rest,target,tappedMood,voicePresence,animate(t,pose,blink=0){now=t;animationVoice(t,pose,blink)},contact(value){touching=value;down=value?{}:null},frame(t,r){now=t;reaction=r;voiceFrame(now)},get echo(){return echoUntil}};
   `)({nativeReactions:true},document,storage,msg=>log.push(msg),cueDuration);
   return {...api,log,elements};
 }
@@ -172,4 +172,39 @@ test('device and local playback stop current cues, silence previews and restore 
   `);
   check({nativeReactions:true},document,m=>messages.push(m),cueDuration);
   assert.deepEqual(messages,['cue:giggle:0.65','cue::0','cue:happy:0.65','cue::0','cue:wink:0.65']);
+});
+
+test('voice mode ignores idle affection, raw motion and unconfirmed faces',()=>{
+  const {animate,frame,target,voicePresence,log}=start({'milo.voice.v1':'{"mode":"voice"}'});
+  target.point={x:.6,y:.3};
+  animate(100,{hearts:1,feeling:'love'});
+  animate(13000,{});
+  animate(25000,{hearts:1});
+  target.mood='happy';
+  frame(25500);
+  target.mood='neutral';
+  frame(26000);
+  for(const stamp of [27000,27000,27000,27300]) voicePresence.observe(stamp);
+  animate(27400,{});
+  assert.deepEqual(log,[]);
+  voicePresence.observe(27500);
+  animate(27510,{});
+  assert.deepEqual(log,['cue:curious:0.65']);
+  for(const stamp of [36000,36300,36600]) voicePresence.observe(stamp);
+  animate(36700,{});
+  animate(100000,{hearts:5,feeling:'love'});
+  assert.equal(log.length,1);
+  frame(102000,{kind:'Hand heart'});
+  assert.equal(log.at(-1),'cue:love:0.65');
+});
+test('stale face results cannot authorize speech after a camera reset',()=>{
+  const {voicePresence:p}=start();
+  for(const stamp of [0,120,240])p.observe(stamp);
+  assert.equal(p.confirmed(250),false);
+  p.observe(490);
+  assert.equal(p.confirmed(500),true);
+  assert.equal(p.confirmed(1600),false);
+  p.reset();
+  p.observe(1700);
+  assert.equal(p.confirmed(1700),false);
 });

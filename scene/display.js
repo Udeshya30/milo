@@ -113,6 +113,10 @@ function weatherEyes(pose,mood,t,now){
     case 'Fog': pose.lean+=.16*cue*Math.sin(now/370);break;
     case 'Moon': pose.tired=(pose.tired||0)+.095;break;
   }
+  if(globalThis.auditionCue && cue && mood){
+    pose.weatherKind=mood;
+    if(globalThis.auditionCue(mood,null)) pose.weatherCue=mood;
+  }
   if(pose.startled) pose.weatherCue='surprise';
   else if(pose.weatherLook) pose.weatherCue='curious';
   else if(cue && mood==='Cold') pose.weatherCue='sigh';

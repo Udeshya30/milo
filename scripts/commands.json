@@ -1,4 +1,8 @@
 {
+  "ask":["listen"],
+  "tasks":["tasks","add task","make a list","make a to do list","to do list"],
+  "reminder":["remind me","set a reminder","reminder"],
+  "showPlan":["show my tasks","show my list"],
   "play":["play","play music","play some music","play a song","resume","continue","gaana chalao"],
   "pause":["stop","pause","stop music","pause music","bas karo"],
   "next":["next","next song","skip","change the song","agla gaana"],

@@ -131,10 +131,10 @@ function createLifeObserver(){
   };
 }
 
-const life={current:null,next:0,cooldown:{},seen:-Infinity,idleAt:null,woke:-Infinity,
+const life={current:null,next:0,cooldown:{},seen:-Infinity,idleAt:null,
   sneeze:performance.now()+35000+Math.random()*45000};
 function beginLife(kind,now){
-  if(!panel.hidden || frozen || down || touching || reaction || listening || rest.asleep ||
+  if(now-rest.woke<wakeDuration || !panel.hidden || frozen || down || touching || reaction || listening || rest.asleep ||
      now<manualUntil || now-searchStart<3400 || playbackActive(now) ||
      now<(life.cooldown[kind]||0)) return;
   if(now<life.next && !['Startled','Dizzy','Peekaboo','Excited','Stretch'].includes(kind)) return;
@@ -143,7 +143,11 @@ function beginLife(kind,now){
   life.next=now+lifeClips[kind][0]+900;
   life.current={kind,start:now,side:target.x>0?-1:1};
   blinkAt=now+lifeClips[kind][0]+750;
-  if(kind!=='Stretch') playCue(lifeClips[kind][1]);
+  // Idle poses and motion-only surprises should never start a conversation.
+  const verbal=typeof cuePrefs!=='undefined' && cuePrefs.mode==='voice';
+  const quiet=verbal && (kind==='Bored' || kind==='Lonely' ||
+    (['Confused','Startled','Shy','Excited','Peekaboo'].includes(kind) && !voicePresence.confirmed(now)));
+  if(!quiet && kind!=='Stretch') playCue(globalThis.auditionCue?.(kind,lifeClips[kind][1])||lifeClips[kind][1]);
   return true;
 }
 function livingPose(now,other){
@@ -163,13 +167,8 @@ function livingPose(now,other){
     }
     return;
   }
-  if(now-rest.woke<540) return;
-  if(rest.woke!==life.woke){
-    life.woke=rest.woke;
-    if(now-rest.woke<1200 && rest.woke-rest.since>=12000 && life.current?.kind!=='Excited'){
-      beginLife('Stretch',now);
-    }
-  }
+  // The waking pose now includes its own stretch.
+  if(now-rest.woke<wakeDuration) return;
   const quiet=rest.lastMotion===null?0:now-rest.lastMotion;
   if(life.current){
     const {kind,start,side}=life.current;

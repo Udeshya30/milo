@@ -40,3 +40,15 @@ test('playback resumes around a still viewer and ignores isolated camera noise',
   `);
   assert.deepEqual(check({},{getElementById(){}}),[true,true,true,false,true]);
 });
+
+test('background noise and brief soft sounds do not trigger a sound reaction',()=>{
+  const confirmed=[];
+  const process=detector((rms,peak,clear)=>confirmed.push(clear));
+  const frame=level=>process(Int16Array.from({length:320},(_,i)=>i%2?level:-level),16000);
+  for(let i=0;i<10;i++)frame(25);
+  for(let i=0;i<10;i++)frame(95);
+  frame(210);frame(20);
+  assert.ok(!confirmed.some(Boolean));
+  for(let i=0;i<7;i++)frame(220);
+  assert.equal(confirmed.at(-1),true);
+});

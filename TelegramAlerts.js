@@ -2,7 +2,8 @@ import {openLive} from './LiveView';
 import {defaults,help,within,parseCommand} from './monitor';
 import {pollOwner} from './remote';
 import React,{useEffect,useRef,useState} from 'react';
-import {Modal,Pressable,ScrollView,Text,TextInput,View} from 'react-native';
+import Planner from './planner/Planner';
+import {AppState,Modal,Pressable,ScrollView,Text,TextInput,View} from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import {getRandomBytes} from 'expo-crypto';
 import {File} from 'expo-file-system';
@@ -17,9 +18,14 @@ function Button({label,press,disabled}){
     <Text style={{fontWeight:'700',color:'#83f1d7',textAlign:'center'}}>{label}</Text>
   </Pressable>;
 }
-export default function TelegramAlerts({bridge,web,active,camera,cameraAvailable,setVideoMode,liveMic,showPower}){
+export default function TelegramAlerts({bridge,web,active,camera,cameraAvailable,setVideoMode,liveMic,showPower,configuring,assistant,capture,finishCapture,dictate,cancelDictation}){
   const [visible,show]=useState(false);
   const [account,setAccount]=useState(null);
+  const [loaded,setLoaded]=useState(false);
+  const planner=useRef(null);
+  const [taskOnly,showTaskOnly]=useState(false);
+  const [connection,setConnection]=useState('');
+  const [foreground,setForeground]=useState(true);
   const [token,setToken]=useState('');
   const [pair,setPair]=useState(null);
   const [notice,setNotice]=useState('');
@@ -29,7 +35,7 @@ export default function TelegramAlerts({bridge,web,active,camera,cameraAvailable
   const session=useRef(null),upload=useRef(null);
   const config=useRef({...defaults});
   const [settings,setSettings]=useState(defaults);
-  const stopPoll=useRef(null),until=useRef(0),oneshot=useRef(null),enrolling=useRef(null);
+  const cameraSince=useRef(null),until=useRef(0),oneshot=useRef(null),enrolling=useRef(null);
   const liveSession=useRef(null),liveAccess=useRef(false);
   const [liveLabel,setLiveLabel]=useState('');
   function displayLive(label){
@@ -79,8 +85,7 @@ export default function TelegramAlerts({bridge,web,active,camera,cameraAvailable
   }
   function disarm(){
     stopLive(true);
-    stopPoll.current?.();
-    stopPoll.current=null;
+    cameraSince.current=null;
     setRemote('');
     until.current=0;
     clearTimeout(enrolling.current);
@@ -102,12 +107,12 @@ export default function TelegramAlerts({bridge,web,active,camera,cameraAvailable
           faces.current=JSON.parse(refs);
           setCount(faces.current.length);
         }
-      }).catch(()=>setNotice('Unable to read saved settings')).finally(()=>{if(live)setBusy(false)});
+      }).catch(()=>setNotice('Unable to read saved settings')).finally(()=>{if(live){setBusy(false);setLoaded(true)}});
     const clock=setInterval(()=>bridge.current?.tick(),1000);
     return ()=>{
       liveSession.current?.close();
       live=false;clearInterval(clock);clearTimeout(enrolling.current);
-      stopPoll.current?.();stopPoll.current=null;
+      cameraSince.current=null;
       session.current?.clip?.abort();session.current=null;
       oneshot.current?.abort();upload.current?.abort();
     };
@@ -225,7 +230,7 @@ export default function TelegramAlerts({bridge,web,active,camera,cameraAvailable
     else close();
   }
   function tick(){
-    if(!active.current || !stopPoll.current) return;
+    if(!active.current || !cameraSince.current) return;
     if(until.current && Date.now()>=until.current){
       until.current=0;
       stopCapture();
@@ -245,7 +250,7 @@ export default function TelegramAlerts({bridge,web,active,camera,cameraAvailable
       'Tablet '+new Date().toLocaleTimeString()].join(' · ');
   }
   function notify(text){
-    if(!stopPoll.current || !account) return;
+    if(!cameraSince.current || !account) return;
     const body=new FormData();
     body.append('chat_id',String(account.chat.id));
     body.append('text',text);
@@ -272,7 +277,7 @@ export default function TelegramAlerts({bridge,web,active,camera,cameraAvailable
         if(!encoded) return notify('No live frame. Check the camera on Milo.');
         await telegram(account.token,'sendPhoto',photoBody(account.chat.id,toByteArray(encoded),'Milo · Requested photo'),controller);
       }
-    }catch{if(stopPoll.current && oneshot.current===controller) notify('Capture or upload failed. Check Milo.')}
+    }catch{if(cameraSince.current && oneshot.current===controller) notify('Capture or upload failed. Check Milo.')}
     finally{
       if(oneshot.current===controller){
         oneshot.current=null;
@@ -283,7 +288,7 @@ export default function TelegramAlerts({bridge,web,active,camera,cameraAvailable
     }
   }
   function command(text){
-    if(!stopPoll.current || !active.current) return 'Remote control is off';
+    if(!cameraSince.current || !active.current) return 'Remote control is off';
     const cmd=parseCommand(text);
     if(!cmd || cmd.type==='help') return help;
     const kind=cmd.type;
@@ -337,11 +342,36 @@ export default function TelegramAlerts({bridge,web,active,camera,cameraAvailable
     return summary();
   }
   function enableRemote(){
-    if(!active.current || stopPoll.current) return;
+    if(!active.current || cameraSince.current) return;
     clearTimeout(enrolling.current);enrolling.current=null;
     setRemote('Connecting');
     if(!session.current) status('Remote');
-    stopPoll.current=pollOwner(account,text=>bridge.current.command(text),setRemote);
+    cameraSince.current=Math.floor(Date.now()/1000);
+  }
+  useEffect(()=>{
+    const sub=AppState.addEventListener('change',state=>setForeground(state==='active'));
+    return ()=>sub.remove();
+  },[]);
+  const polling=!!account?.tasksSince || !!remote;
+  useEffect(()=>{
+    if(!account || !foreground || !polling) return;
+    return pollOwner(account,(text,date)=>{
+      if(!active.current || !cameraSince.current || date<=cameraSince.current) return;
+      return bridge.current.command(text);
+    },setConnection,(text,id,at)=>{
+      if(!active.current || !planner.current) throw Error('Planner unavailable');
+      return planner.current.command(text,id,at,account,cameraSince.current?help:null);
+    });
+  },[account,foreground,polling]);
+  async function toggleTasks(){
+    setBusy(true);
+    setNotice('');
+    try{
+      const updated={...account,tasksSince:account.tasksSince?0:Math.floor(Date.now()/1000)};
+      await SecureStore.setItemAsync(key,JSON.stringify(updated));
+      setAccount(updated);
+    }catch{setNotice('Could not save task sync settings.')}
+    finally{setBusy(false)}
   }
   async function saveFaces(list){
     try{
@@ -363,7 +393,7 @@ export default function TelegramAlerts({bridge,web,active,camera,cameraAvailable
   function receive(data){
     const [,kind,value]=data.split(':');
     if(kind==='snapshot') return oneshot.current?.answer?.(value);
-    if(kind==='enroll' && enrolling.current && !stopPoll.current && !session.current){
+    if(kind==='enroll' && enrolling.current && !cameraSince.current && !session.current){
       clearTimeout(enrolling.current);enrolling.current=null;
       const print=JSON.parse(value);
       if(print.length===256) saveFaces([...faces.current,print].slice(-4));
@@ -373,9 +403,10 @@ export default function TelegramAlerts({bridge,web,active,camera,cameraAvailable
   useEffect(()=>{
     inject('document.getElementById("stopAll").hidden='+!(armed||remote));
   },[armed,remote]);
-  bridge.current={hide:()=>close(),liveSignal:raw=>liveSession.current?.signal(raw),open:()=>show(true),receive,disarm,tick,command};
+  bridge.current={hide:()=>close(),liveSignal:raw=>liveSession.current?.signal(raw),open:(tasks=false)=>{showTaskOnly(tasks);show(true)},receive,disarm,tick,command};
   const close=()=>{clearTimeout(enrolling.current);enrolling.current=null;show(false);if(!busy){setToken('');setPair(null)}};
   return <>
+    {loaded && <Planner assistant={assistant} capture={capture} finishCapture={finishCapture} dictate={dictate} cancelDictation={cancelDictation} control={planner} active={active} web={web} account={account} diagnostics={configuring && !visible} hidden={configuring||visible} connection={connection}/>}
     {(!!sharing || liveLabel==='LIVE' || liveLabel==='Live connecting') && <Pressable accessibilityRole="button" accessibilityLabel="Stop sharing" onPress={disarm}
       hitSlop={10} style={{position:'absolute',left:showPower?52:12,top:10,backgroundColor:'#230f12',padding:8,borderRadius:16}}>
       <Text style={{color:'#ff938d',fontWeight:'600'}}>● {liveLabel.startsWith('Live connecting')||liveLabel==='LIVE'?'Live':sharing} · Stop</Text>
@@ -384,12 +415,16 @@ export default function TelegramAlerts({bridge,web,active,camera,cameraAvailable
       <View style={{flex:1,backgroundColor:'#000c',alignItems:'center',justifyContent:'center'}}>
         <ScrollView keyboardShouldPersistTaps="handled" style={{width:'82%',maxWidth:590,maxHeight:'92%',backgroundColor:'#0d1926',borderRadius:20}}
           contentContainerStyle={{gap:12,padding:20}}>
-          <Text style={{color:'white',fontSize:21,fontWeight:'700'}}>Telegram motion alerts</Text>
+          <Text style={{color:'white',fontSize:21,fontWeight:'700'}}>Telegram · Milo</Text>
           {account ? <>
             <Text style={{color:'white'}}>Private chat · {account.chat.name} ({account.chat.id})</Text>
+            <Text style={{color:'#bad2df'}}>Task sync shares this tablet’s list and reminders with the paired chat while Milo is open. Works with the camera off. Anyone using this tablet can open the list.</Text>
+            <Button disabled={busy} label={account.tasksSince?'Task sync · '+(connection||'Connecting')+' · Turn off':'Enable task sync'} press={toggleTasks}/>
+            {!!account.tasksSince && <Text style={{color:'#83f1d7'}}>Send /tasks or /help. Keep Milo open for reminders.</Text>}
+            {!taskOnly && <>
             <Text style={{color:'#bad2df'}}>Send a camera photo on movement, at most once every {settings.cooldown} seconds. Only while Milo is open. Telegram stores delivered photos. Use where everyone pictured agrees.</Text>
             <Text style={{color:'#83f1d7'}}>{summary()} {liveLabel}</Text>
-            {remote ? <Button label={'Remote · '+remote+' · Stop all'} press={disarm}/> : <>
+            {remote ? <Button label={'Camera · '+(connection||remote)+' · Stop camera access'} press={disarm}/> : <>
               <Text style={{color:'#bad2df'}}>Allow this private chat to request photos and silent video even when motion alerts are off. Access ends when Milo leaves the foreground.</Text>
               <Button label="Enable Telegram commands" press={enableRemote}/>
             </>}
@@ -410,6 +445,7 @@ export default function TelegramAlerts({bridge,web,active,camera,cameraAvailable
               <Text style={{color:'#bad2df'}}>Unfamiliar-face filter · experimental. Only save consenting faces, one at a time. Keeps up to four local samples. Lighting and angle can cause mistakes.</Text>
               <Button label={'Save visible face ('+count+'/4)'} press={enroll}/>
               {!!count && <Button label="Delete all face samples" press={()=>saveFaces([])}/>}
+            </>}
             </>}
           </> : pair ? <>
             <Text style={{color:'white'}}>Send this command in a private Telegram chat with @{pair.username}, then verify below.</Text>
