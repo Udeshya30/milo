@@ -19,7 +19,7 @@ aside .feeling{display:grid;grid-template-columns:6em 1fr 2em;align-items:center
 aside .feeling b{text-align:right;font-variant-numeric:tabular-nums}
 aside .feeling i{background:#25394d;height:.52em;border-radius:1em}
 aside .feeling em{display:block;height:100%;border-radius:1em;transition:width .35s ease}
-#feeds button[aria-pressed=true],#quality button[aria-pressed=true]{background:#15524f;border-color:#67e6c9;color:#cbfff6}
+#reactionMode button[aria-pressed=true],#feeds button[aria-pressed=true],#quality button[aria-pressed=true]{background:#15524f;border-color:#67e6c9;color:#cbfff6}
 #lifeControls section{display:grid;grid-template-columns:repeat(3,1fr);gap:.42em;overflow:visible}
 #lifeControls h2{margin:1.3em 0 .55em}
 #lifeControls button{padding:.65em .18em}
@@ -42,18 +42,42 @@ aside button{color:inherit;font:inherit}
 #voiceSamples section{display:grid;grid-template-columns:repeat(3,1fr);gap:.4em;padding:.35em 0}
 #voiceSamples button{font-size:.92em}
 #musicSense{background:#112537;padding:.55em .7em;border-radius:.6em;color:#b5c9da}
+#voiceTrace{display:grid;gap:.45em;padding:.75em;border:1px solid #265265;border-radius:12px;background:#0d202e}
+#voiceTrace div,#voiceTrace small{white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+#voiceTrace #voiceResult{color:#e6f3fa}
+#voiceTrace #voiceStage[data-error=true]{color:#ffac9f}
+#voiceTrace button[hidden]{display:none}
 #speech{color:#aec6db;font-size:.94em}
 aside output{color:#ccdae6}
 </style>
 <header>Configuration<button>Close</button><button id="stopPreview" hidden>Stop preview</button></header>
 <section id="feeds" aria-label="Camera, microphone and reaction sounds">
-<button id="cameraToggle" disabled>Camera</button><button id="mic">Starting mic</button><button id="cueToggle">Voice on</button>
+<button id="cameraToggle" disabled>Camera</button><button id="mic">Starting mic</button><button id="cueToggle">Audio on</button>
 </section>
+<section id="reactionMode" aria-label="Reaction audio">
+<button id="soundsMode">Sounds</button><button id="spokenMode">Voice</button>
+</section>
+<div id="voiceTrace">
+<article><strong>Voice diagnostics</strong><small>Preview only</small></article>
+<article><span id="input">Waiting for mic</span><small id="db">— dBFS</small></article>
+<div id="meter"><div id="level"></div></div>
+<div id="speech">Loading speech…</div>
+<div id="heard">Last match · —</div>
+<small id="voiceMode">Checking assistant…</small>
+<div id="voiceStage" role="status">Tap Test voice and wait for Listening.</div>
+<div id="voiceText"></div>
+<div id="voiceResult"></div>
+<small id="voiceTiming"></small>
+<section><button id="armSpeech" hidden>Enable hands-free</button><button id="voiceSend" hidden>Send now</button><button id="voiceTest">Test voice</button><button id="voiceOff" hidden>Disable voice</button><button id="clearTrace">Clear</button></section>
+<small>Text appears after a pause. No tasks are saved here.</small>
+</div>
 <small id="feedHint">Camera off stops tracking and Telegram monitoring.</small>
 <small id="motionStatus">Device motion · Checking</small>
 <details id="lifeControls"><summary>Animation previews</summary>
-<small>Tap to play or replay. Voice controls the sounds.</small></details>
+<small>Tap to play or replay. Audio controls all reactions.</small></details>
 <strong id="musicSense">Playback idle</strong>
+<button id="aiSettings">AI settings</button>
+<button id="taskSettings">Telegram · Tasks</button>
 <button id="alerts">Telegram · Off</button>
 <button id="stopAll" hidden>Stop all monitoring</button>
 <details id="displaySettings"><summary>Display &amp; weather</summary>
@@ -92,15 +116,11 @@ ${[['Happiness','#ffd06e'],['Energy','#62ebbc'],['Curiosity','#7abfff'],['Affect
 <small id="matchFeedback" style="color:#7df3d2">Checking profiles…</small>
 <article id="greetingSlots" style="display:grid;gap:1vh"></article>
 <small id="greetingStatus"></small>
-<h2>Milo’s voice</h2>
+<h2>Reaction audio</h2>
 <section><button id="cueVolume">Volume 65%</button><button id="cuePreview">Try giggle</button></section>
 <details id="voiceSamples"><summary>Preview reactions</summary><section></section></details>
 <h2>Voice & music</h2>
 <section><button id="listen">Listen</button><button id="nameSound">My-lo</button><button id="choose">Songs</button></section>
-<article><span id="input">Waiting for mic</span><small id="db">— dBFS</small></article>
-<div id="meter"><div id="level"></div></div>
-<div id="speech">Loading speech…</div>
-<div id="heard">Last match · —</div>
 <div id="track">Songs · Select local audio</div>
 <section><button id="previous">Prev</button><button id="play">Play</button><button id="next">Next</button></section>
 <h2>Expressions</h2>
@@ -179,6 +199,62 @@ freezeButton.onclick=()=>{
   frozen=!frozen;
   freezeButton.textContent=frozen?'Resume':'Freeze eyes';
 };
+const armSpeech=document.getElementById('armSpeech');
+armSpeech.onclick=()=>report('planner:armVoice');
+const voiceSend=document.getElementById('voiceSend');
+voiceSend.onclick=()=>report('planner:finishTest');
+const voiceTest=document.getElementById('voiceTest');
+const voiceOff=document.getElementById('voiceOff');
+const voiceStage=document.getElementById('voiceStage');
+const voiceText=document.getElementById('voiceText');
+const voiceResult=document.getElementById('voiceResult');
+const voiceTiming=document.getElementById('voiceTiming');
+let traceClock=null;
+function clearTrace(){
+  voiceSend.hidden=true;
+  traceClock=null;
+  voiceTiming.textContent='';
+  voiceStage.textContent='Tap Test voice and wait for Listening.';
+  voiceStage.dataset.error='false';
+  voiceText.textContent=voiceResult.textContent='';
+  voiceTest.textContent='Test voice';
+  voiceTest.dataset.busy='false';
+  document.getElementById('clearTrace').disabled=false;
+  document.getElementById('heard').textContent='Last match · —';
+}
+window.voiceTrace=({mode,enabled,stage,transcript,result,error,busy,step,canSend,canArm})=>{
+  if(panel.hidden) return;
+  if(canSend!==undefined || step || busy===false) voiceSend.hidden=!canSend;
+  if(step || busy===false){
+    const now=performance.now();
+    if(step==='Mic'){
+      traceClock=null;
+      voiceTiming.textContent='';
+    }
+    if(traceClock){
+      voiceTiming.textContent+=(voiceTiming.textContent?' · ':'')+traceClock.step+' '+((now-traceClock.start)/1000).toFixed(1)+'s';
+    }
+    traceClock=step?{step,start:now}:null;
+  }
+  if(canArm!==undefined) armSpeech.hidden=!canArm;
+  if(mode!==undefined) document.getElementById('voiceMode').textContent=mode;
+  if(enabled!==undefined) voiceOff.hidden=!enabled;
+  if(stage!==undefined){
+    voiceStage.textContent=stage;
+    voiceStage.dataset.error=String(!!error);
+  }
+  if(transcript!==undefined) voiceText.textContent=transcript?'Heard “'+transcript+'”':'';
+  if(result!==undefined) voiceResult.textContent=result;
+  if(busy!==undefined){
+    voiceTest.textContent=busy?'Cancel':'Test voice';
+    voiceTest.dataset.busy=String(busy);
+    document.getElementById('clearTrace').disabled=busy;
+    voiceOff.disabled=busy;
+  }
+};
+voiceTest.onclick=()=>report(voiceTest.dataset.busy==='true'?'planner:stopTest':'planner:test');
+voiceOff.onclick=()=>report('planner:voiceOff');
+document.getElementById('clearTrace').onclick=()=>{clearTrace();report('planner:clearTest')};
 window.setConfiguration=open=>{
   if(panel.hidden===open) resetGreetingTest();
   panel.hidden=!open;
@@ -187,6 +263,8 @@ window.setConfiguration=open=>{
   if(open) refreshMood();
   panel.scrollTop=0;
   if(!open){
+    clearTrace();
+    window.stopVoiceTour?.();
     document.getElementById('cityName').blur();
     cancelGreeting();
     if(reaction?.previewPeriod) reaction=null;
@@ -262,3 +340,6 @@ function showSample(video,face,regions,source,rate){
   statusLine.textContent=mode+'  ·  '+target.mood+'  ·  '+Math.round(rate)+' samples/s';
   if(detector) modelLine.textContent=reaction?'Gesture · '+reaction.kind:'Face ready · '+handStatus;
 }
+
+document.getElementById('aiSettings').onclick=()=>report('planner:ai');
+document.getElementById('taskSettings').onclick=()=>report('planner:settings');

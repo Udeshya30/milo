@@ -79,7 +79,7 @@ const activityPreview=previewGroup('Sleep, music & gaze','activityPreviews');
 for(const asleep of [true,false]){
   const state={asleep,since:0,woke:asleep?-Infinity:350,depth:1};
   activityPreview(asleep?'Sleep':'Wake up',asleep?'Sleep':'Wake',{cue:asleep?'sleep':'wake',pose:t=>{
-    if(t>=(asleep?4800:1550)) return;
+    if(t>=(asleep?5400:wakeDuration+650)) return;
     return {...(restPose(t,state)||previewBase()),previewSleep:state,previewTime:t};
   }});
 }

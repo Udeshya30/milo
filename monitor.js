@@ -29,7 +29,7 @@ export const help=[
   '/media both — photos and silent clips',
   '',
   '/help or /info — show this guide',
-  'Manual arming replaces schedules. Remote commands remain available after /off. Use Stop all on the tablet to revoke access.'
+  'Manual arming replaces schedules. Remote commands remain available after /off. Stop camera access on the tablet to revoke it. Task sync is separate.'
 ].join('\n');
 export function within(schedule,date){
   if(!schedule) return false;

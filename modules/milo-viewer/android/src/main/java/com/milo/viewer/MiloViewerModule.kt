@@ -7,6 +7,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import java.net.Inet4Address
 
 class MiloViewerModule : Module() {
+  private val dictation = LocalDictation()
   private val sounds = ReactionSounds()
   private val spotify = SpotifyTitle()
   @Volatile private var server: ViewerServer? = null
@@ -42,15 +43,23 @@ class MiloViewerModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("MiloViewer")
     Events("viewerEvent")
+    AsyncFunction("dictate") { promise: expo.modules.kotlin.Promise ->
+      sounds.stop()
+      dictation.listen(requireNotNull(appContext.reactContext), promise)
+    }
+    AsyncFunction("cancelDictation") { dictation.cancel() }
     AsyncFunction("prepareReactions") {
       sounds.prepare(requireNotNull(appContext.reactContext))
     }
     AsyncFunction("playReaction") { name:String, gain:Double -> sounds.play(name, gain) }
+    AsyncFunction("playVoice") { name:String, gain:Double, rate:Double, result:expo.modules.kotlin.Promise ->
+      sounds.speak(requireNotNull(appContext.reactContext), name, gain, rate, result)
+    }
     AsyncFunction("spotifyTitle") {
       spotify.read(requireNotNull(appContext.reactContext))
     }
     AsyncFunction("musicActive") {
-      MediaKeys(requireNotNull(appContext.reactContext)).active().also { if (it) sounds.stop() }
+      MediaKeys(requireNotNull(appContext.reactContext)).active()
     }
     AsyncFunction("pressMediaKey") { action:String ->
       MediaKeys(requireNotNull(appContext.reactContext)).press(action)
@@ -59,7 +68,7 @@ class MiloViewerModule : Module() {
     AsyncFunction("answer") { id:String,sdp:String -> if(current==id) server?.answer(sdp); Unit }
     AsyncFunction("heartbeat") { id:String -> if(current==id) server?.heartbeat(); Unit }
     AsyncFunction("stopViewer") { id:String -> if(current==id) shutdown() }
-    OnActivityEntersBackground { sounds.stop(); spotify.close(); shutdown() }
-    OnDestroy { sounds.close(); spotify.close(); shutdown() }
+    OnActivityEntersBackground { dictation.cancel(); sounds.stop(); spotify.close(); shutdown() }
+    OnDestroy { dictation.cancel(); sounds.close(); spotify.close(); shutdown() }
   }
 }

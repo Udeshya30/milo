@@ -1,3 +1,18 @@
+let voiceStrength=0,voiceEnergy=0;
+let nameStartsSpeech=false,voicePending=false,wakeGuard=0;
+window.armVoice=value=>{
+  nameStartsSpeech=!!value;
+  if(keywordReady) keywordWorker.postMessage(value?'armed':'legacy');
+};
+function heardWakeWord(){
+  if(!nameStartsSpeech) return beginListening(true);
+  const now=performance.now();
+  if(window.capturingTask || voicePending || broadcast || now<wakeGuard || now<echoUntil) return;
+  wakeGuard=now+1500;
+  heardLine.textContent='Milo detected · starting voice';
+  wake(now);
+  report('planner:wake');
+}
 let keywordWorker,keywordURL,keywordBoot,micOn=false,keywordReady=false;
 function releaseKeyword(){
   clearTimeout(keywordBoot);
@@ -47,14 +62,15 @@ function meterStatus(){
     inputLine.textContent=micOn?'No audio frames':micButton.textContent;
   }
   updateMusicStatus(now);
-  const text=!micOn?'Speech paused':speechError?'Speech error · retry mic':
+  const text=voicePending?'Processing request…':window.capturingTask?'Recording request…':!micOn?'Speech paused':speechError?'Speech error · retry mic':
     !keywordReady?'Loading speech…':rest.asleep?'Asleep · sound wake':
     listening?'Listening…':now-lastProcessed>2500?'Waiting for speech engine':
-    'Listening for '+nameSound.textContent;
+    nameStartsSpeech?'Say Milo, Hi Milo or Hello Milo':'Listening for '+nameSound.textContent;
   if(speechLine.textContent!==text) speechLine.textContent=text;
 }
 setInterval(meterStatus,500);
 window.inputLevel=db=>{
+  if(window.capturingTask) voiceStrength=Math.min(1,Math.max(0,(db+62)/36));
   if(!micOn) return;
   lastInput=performance.now();
   if(panel.hidden || document.hidden) return;
@@ -110,6 +126,7 @@ function startKeyword(){
       keywordReady=true;
       speechError=false;
       if(nameSound.textContent==='Mee-lo') worker.postMessage('mee');
+      if(nameStartsSpeech) worker.postMessage('armed');
       meterStatus();
       report('mic:ready');
       return;
@@ -120,7 +137,7 @@ function startKeyword(){
       if(listening) heardLine.textContent='Guess · '+data.partial;
       return;
     }
-    if(data==='wake') beginListening(true);
+    if(data==='wake') heardWakeWord();
     if(listening && typeof data==='object') runCommand(data.action,data.phrase);
   };
 }
@@ -136,18 +153,23 @@ window.soundActivity=standout=>{
     }
     return;
   }
-  if(rest.asleep) callMilo();
+  if(rest.asleep){
+    // The wake-up clip suppresses keyword audio while it plays. Keep this
+    // particular sound-triggered wake quiet so we hear the whole name.
+    if(nameStartsSpeech) window.quietWakeUntil=lastSound+1400;
+    callMilo();
+  }
   else rest.lastMotion=performance.now();
 };
 window.micAudio=(encoded,rate)=>{
-  if(!micOn || document.hidden || (!broadcast && (!keywordReady || rest.asleep))) return;
+  if(!micOn || document.hidden || (!broadcast && (!keywordReady || (rest.asleep && !nameStartsSpeech)))) return;
   if(!broadcast && performance.now()<echoUntil) return;
   const bytes=atob(encoded);
   const buffer=new Uint8Array(bytes.length);
   for(let i=0;i<bytes.length;i++) buffer[i]=bytes.charCodeAt(i);
   let pcm=new Int16Array(buffer.buffer);
   if(broadcast) liveAudio(pcm,rate);
-  if(!keywordReady || rest.asleep || performance.now()<echoUntil) return;
+  if(!keywordReady || (rest.asleep && !nameStartsSpeech) || window.capturingTask || voicePending || performance.now()<echoUntil) return;
   if(rate!==16000){
     const converted=new Int16Array(Math.round(pcm.length*16000/rate));
     for(let i=0;i<converted.length;i++) converted[i]=pcm[Math.floor(i*rate/16000)];
@@ -160,7 +182,7 @@ window.micAudio=(encoded,rate)=>{
 const heardLine=document.getElementById('heard');
 const listenButton=document.getElementById('listen');
 const playButton=document.getElementById('play');
-let listening=false,playing=false,listenTimer;
+let listening=false,playing=false,listenTimer,heardName=false;
 window.musicStatus=({label,title,playing:active,volume})=>{
   const now=performance.now();
   const wasPlaying=playbackActive(now);
@@ -190,6 +212,7 @@ function beginListening(fromVoice){
   if(frozen) freezeButton.click();
   searchStart=fromVoice?now:-Infinity;
   reaction=null;
+  heardName=fromVoice;
   listening=true;
   target={x:0,y:-.13,mood:'surprise'};
   manualUntil=until=now+5500;
@@ -209,6 +232,14 @@ function runCommand(action,phrase){
   manualUntil=now;
   searchStart=-Infinity;
   heardLine.textContent=phrase?'Heard · '+phrase:'Try again · say Milo';
+  if(['ask','tasks','reminder','showPlan'].includes(action)){
+    report('planner:'+action);
+    return;
+  }
+  if(!action && heardName){
+    window.assistantReply('Hello');
+    return;
+  }
   if(action==='sleep'){
     playing=false;
     report('music:sleep');

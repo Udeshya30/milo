@@ -6,7 +6,7 @@ const media=requireOptionalNativeModule('MiloViewer');
 const buttons=['previous','toggle','next'];
 const idle={visible:false,playing:false,title:'',flash:''};
 const center={alignItems:'center',justifyContent:'center'};
-const dock={position:'absolute',right:18,bottom:14,alignItems:'flex-end',maxWidth:'46%'};
+const dock={position:'absolute',right:18,marginRight:64,bottom:14,alignItems:'flex-end',maxWidth:'46%'};
 const tray={...center,flexDirection:'row',gap:5,padding:5,borderRadius:42,
   backgroundColor:'#071529',borderWidth:1,borderColor:'#254764',borderTopColor:'#487490'};
 const primary={...center,width:58,height:58,borderRadius:29,backgroundColor:'#57e9d5',
@@ -28,7 +28,7 @@ function SymbolMark({action,playing}){
   </View>;
 }
 
-export default function MediaControls({hidden,web}){
+export default function MediaControls({hidden,web,cuePlayback}){
   const [state,set]=useState(idle);
   const controls=useRef(null);
   useEffect(()=>{
@@ -40,6 +40,7 @@ export default function MediaControls({hidden,web}){
       clearTimeout(retry);
       clearTimeout(flashTimer);
       controls.current=null;
+      if(cuePlayback) cuePlayback.current=null;
     }
     function change(status){
       cancel();
@@ -49,13 +50,22 @@ export default function MediaControls({hidden,web}){
         return;
       }
       const id=generation;
-      let request=0;
+      let request=0,confirmed=false,candidate=false;
       async function check(){
         const seq=++request;
         clearTimeout(retry);
         try{
           const playing=!!(await media.musicActive());
           if(id!==generation || seq!==request) return;
+          // Require two positive observations before showing controls or
+          // interrupting a reaction. Clear playback on the first negative.
+          if(playing && !confirmed && !candidate){
+            candidate=true;
+            retry=setTimeout(check,450);
+            return;
+          }
+          confirmed=playing;
+          candidate=false;
           signal(playing);
           set(old=>playing ? (old.playing?old:{...idle,playing:true,visible:true}) : idle);
           retry=setTimeout(check,playing?600:1200);
@@ -65,11 +75,21 @@ export default function MediaControls({hidden,web}){
           }
         }catch{
           if(id!==generation || seq!==request) return;
+          confirmed=candidate=false;
           signal(false);
           set(idle);
           retry=setTimeout(check,2000);
         }
       }
+      // Android counts WebView speech as music. Discard any poll already in
+      // flight and sample again after the output buffer drains. The duration
+      // timeout restores polling even if the WebView reloads mid-sentence.
+      if(cuePlayback) cuePlayback.current=duration=>{
+        candidate=false;
+        request++;
+        clearTimeout(retry);
+        retry=setTimeout(check,duration>0?Math.min(duration+1500,15000):400);
+      };
       controls.current=async action=>{
         if(AppState.currentState!=='active') return;
         clearTimeout(flashTimer);
@@ -89,7 +109,7 @@ export default function MediaControls({hidden,web}){
     const subscription=AppState.addEventListener('change',change);
     change(AppState.currentState);
     return ()=>{cancel();subscription.remove()};
-  },[web]);
+  },[web,cuePlayback]);
   if(hidden || !state.visible) return null;
   return <View style={dock} pointerEvents="box-none">
     {state.title && state.playing?<Text numberOfLines={1} ellipsizeMode="tail" style={{

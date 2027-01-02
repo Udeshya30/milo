@@ -44,6 +44,7 @@ test('quiet behavior yields to motion, sleep, standby, playback and touch',()=>{
   const rest={lastMotion:0,asleep:false,standby:false,woke:-Infinity,since:15000};
   const state=new Function('rest',`
     let blinkAt,down,touching,listening,frozen,reaction,manualUntil=0,searchStart=-Infinity;
+    const wakeDuration=2100;
     const panel={hidden:true},target={x:0,mood:'neutral'},playCue=()=>{},restPose=()=>({lift:0});
     const playbackActive=()=>rest.music;
     ${read('scene/eyes.js').split('function paintEyes')[0]}
@@ -68,7 +69,7 @@ test('quiet behavior yields to motion, sleep, standby, playback and touch',()=>{
   assert.equal(frame(67000),undefined);
   rest.standby=rest.asleep=false;
   rest.lastMotion=rest.woke=69000;
-  assert.equal(frame(69600),'Stretch');
+  assert.equal(frame(69600),undefined);
   assert.equal(frame(69700,true),undefined);
   rest.music=true;
   frame(81200);

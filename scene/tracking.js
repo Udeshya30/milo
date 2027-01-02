@@ -145,6 +145,7 @@ document.getElementById('flip').onclick=()=>{
   if(target.point && !touching && performance.now()>manualUntil) target.x=-target.x;
 };
 function releaseCamera(handoff=false){
+  voicePresence.reset();
   if(enabled) report('[Milo] camera closed');
   if(broadcast && !handoff){window.endView();liveSignal('failed')}
   snapshotUntil=enrollUntil=0;
@@ -184,7 +185,7 @@ window.cameraStatus=(on,run)=>{
   alertButton.disabled=!on;
   document.getElementById('flip').disabled=!on;
   document.getElementById('feedHint').textContent=on?
-    'Camera off stops tracking and Telegram monitoring.':'Tracking and Telegram are paused. Turn the camera on to resume tracking.';
+    'Camera off stops tracking and Telegram monitoring.':'Tracking and camera alerts paused. Telegram tasks can stay on.';
   if(on && run) window.resumeCamera();
   else window.stopCamera();
 };
@@ -371,6 +372,7 @@ window.startCamera=async (direction=facing,handoff=false)=>{
       if(!detector?.handlesGreetings) sampleGreeting(frame,face,now);
       let person;
       if(landmarks){
+        voicePresence.observe(face.sampleTime??now);
         const nose=landmarks[1];
         person={
           x:nose.x,y:nose.y,

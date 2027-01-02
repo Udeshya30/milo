@@ -1,4 +1,5 @@
 // Use camera time, not face detections. A still face can sleep too.
+const wakeDuration=2100;
 const quietPeriod=15000;
 const standbyAfter=45000;
 const rest={asleep:false,standby:false,lastMotion:null,since:0,woke:-Infinity,depth:0};
@@ -17,7 +18,7 @@ function wake(now){
   report('[Milo] awake');
 }
 function checkRest(now,regions){
-  if(playbackActive(now) || listening || regions.length || touching || frozen || now<manualUntil || reaction || rest.lastMotion===null){
+  if(playbackActive(now) || listening || window.capturingTask || window.voiceThinking || regions.length || touching || frozen || now<manualUntil || reaction || rest.lastMotion===null){
     wake(now);
   }else if(!rest.asleep && now-rest.lastMotion>=quietPeriod){
     rest.asleep=true;
@@ -33,16 +34,36 @@ function checkRest(now,regions){
 }
 function restPose(now,state=rest){
   const elapsed=now-state.woke;
-  if(!state.asleep && elapsed>=540) return;
-  const close=state.asleep?easeSleep((now-state.since)/1050):
-    state.depth*(1-easeSleep(elapsed/255));
-  const pop=state.asleep?0:state.depth*Math.sin(Math.PI*easeSleep(elapsed/540));
-  return {close,smile:0,lift:close*(-.115+.035*Math.sin((now-state.since)*.0023))+.077*pop};
+  if(!state.asleep && elapsed>=wakeDuration) return;
+  // Keep the same breathing phase across the first waking frame.
+  const breath=Math.sin((now-state.since)*.00185);
+  const drift=-.14+.082*breath;
+  if(state.asleep){
+    const close=easeSleep((now-state.since)/1050);
+    return {close,smile:0,lift:close*drift,lean:.038*close*breath,stretch:.04*close*breath};
+  }
+  // Peek, squeeze shut with the stretch, then open and blink away the sleep.
+  const depth=state.depth;
+  const peek=lidCycle(elapsed-70,350,115,235);
+  const stretch=lidCycle(elapsed-440,480,100,620);
+  const open=easeSleep((elapsed-850)/680);
+  const flutter=lidCycle(elapsed-1570,115,45,245);
+  const drowsy=depth*(1-easeSleep((elapsed-900)/1200));
+  const settle=lidCycle(elapsed-1230,370,65,430);
+  return {
+    close:depth*((1-.53*peek)*(1-open)+.89*flutter),
+    smile:.28*depth*settle,
+    lift:depth*(drift*(1-open)+.32*stretch-.048*settle),
+    lean:depth*(.038*breath*(1-open)-.09*peek+.045*stretch),
+    stretch:depth*(.04*breath*(1-open)+.13*stretch),
+    tired:.48*drowsy*peek+.42*drowsy*open,roundLids:true,
+    curious:.48*depth*peek
+  };
 }
 
 // Rounded vector strokes keep the drifting Zs sharp at any display density.
 function drawSleep(c,w,h,now,state=rest){
-  const fade=state.asleep?1:1-easeSleep((now-state.woke)/170);
+  const fade=state.asleep?1:1-easeSleep((now-state.woke)/430);
   if(!fade) return;
   const r=Math.min(w*.166,h*.31);
   for(let i=0;i<3;i++){
