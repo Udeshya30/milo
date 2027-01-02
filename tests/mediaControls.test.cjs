@@ -5,7 +5,7 @@ const {code}=require('@babel/core').transformFileSync('MediaControls.js',{
   plugins:['@babel/plugin-transform-react-jsx','@babel/plugin-transform-modules-commonjs']
 });
 
-function mount(media,web){
+function mount(media,web,cuePlayback){
   let listener,state,mounted=false,cleanup;
   const ref={current:null};
   const AppState={currentState:'active',addEventListener(type,fn){
@@ -24,7 +24,7 @@ function mount(media,web){
   };
   const exports={};
   new Function('exports','require',code)(exports,name=>modules[name]);
-  const render=(hidden=false)=>exports.default({hidden,web});
+  const render=(hidden=false)=>exports.default({hidden,web,cuePlayback});
   render();
   return {render,change(state){AppState.currentState=state;listener?.(state)},close(){cleanup?.()}};
 }
@@ -99,4 +99,30 @@ test('optional Spotify title is plain text and metadata errors leave buttons ava
     assert.equal(tray.children[0].length,3);
     ui.close();
   }
+});
+
+test('Milo speech invalidates a positive Android poll and checks for ongoing music between lines',async()=>{
+  const messages=[],cuePlayback={};
+  let answer,calls=0;
+  const ui=mount({
+    musicActive:()=>++calls===1?new Promise(resolve=>answer=resolve):Promise.resolve(true),
+    pressMediaKey:async()=>{}
+  },{current:{injectJavaScript:message=>messages.push(message)}},cuePlayback);
+  try{
+    cuePlayback.current(1700);
+    answer(true);
+    await Promise.resolve();
+    assert.equal(ui.render(),null);
+    assert.deepEqual(messages,[]);
+    cuePlayback.current(0);
+    cuePlayback.current(1800);
+    await new Promise(resolve=>setTimeout(resolve,480));
+    assert.equal(calls,1);
+    cuePlayback.current(0);
+    await new Promise(resolve=>setTimeout(resolve,480));
+    assert.equal(calls,2);
+    assert.ok(ui.render());
+    assert.deepEqual(messages,['window.tabletMusic?.(true);true;']);
+  }finally{ui.close()}
+  assert.equal(cuePlayback.current,null);
 });

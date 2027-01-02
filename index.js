@@ -49,6 +49,7 @@ function ChargingIndicator({status}){
 function Milo(){
   useKeepAwake();
   const web=useRef(null);
+  const cuePlayback=useRef(null);
   const memory=useRef(null);
   if(!memory.current) memory.current=moodStore();
   function sendMemory(method,value,flag){
@@ -364,6 +365,10 @@ function Milo(){
           if(framePending.current===data.slice(6)) framePending.current=null;
           return;
         }
+        if(data.startsWith('cuePlayback:')){
+          cuePlayback.current?.(Number(data.slice('cuePlayback:'.length)));
+          return;
+        }
         if(data.startsWith('cue:')){
           if(active.current && effects?.playReaction){
             const [,name,volume]=data.split(':');
@@ -448,7 +453,7 @@ function Milo(){
       }}
       originWhitelist={['*']} onShouldStartLoadWithRequest={({url})=>url===source.baseUrl || url==='about:blank'}
       mediaPlaybackRequiresUserAction={false} overScrollMode="never" scrollEnabled={false}/>
-    <MediaControls web={web} hidden={configuring}/>
+    <MediaControls web={web} cuePlayback={cuePlayback} hidden={configuring}/>
     {showPower && powerStatus && <ChargingIndicator status={powerStatus}/>}
     <TelegramAlerts assistant={assistant} capture={(signal,progress)=>mic.current.capture(signal,progress)} finishCapture={()=>mic.current.finishCapture()} dictate={effects?.dictate?()=>mic.current.dictate(effects):null}
       cancelDictation={()=>effects?.cancelDictation?.()} configuring={configuring} showPower={showPower && !!powerStatus} liveMic={live} setVideoMode={setVideoMode} bridge={alerts} web={web} active={active} cameraAvailable={cameraReady && allowed.current && cameraOn.current} camera={photoCamera}/>

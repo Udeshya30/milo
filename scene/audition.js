@@ -84,7 +84,7 @@ function tryVoice(kind,tour=false){
       if(token!==sequence) return;
       if(panel.hidden || !auditionPanel.open || current!==cueAudio) return endTour();
       tryVoice(keys[index+1],true);
-    },220);
+    },650); // Leave time for a tablet music check between lines.
   },{once:true});
 }
 window.stopVoiceTour=()=>{

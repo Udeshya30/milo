@@ -61,9 +61,16 @@ function updateCueControls(){
   cuePreview.disabled=!cuePrefs.on;
   cuePreview.style.opacity=cuePrefs.on?'1':'.45';
 }
+let finishCueAudio;
+function pauseCueAudio(){
+  if(!cueAudio) return;
+  cueAudio.pause();
+  // pause events are asynchronous, so finish before replacing the clip.
+  finishCueAudio?.();
+}
 function stopCue(){
   nextTouchCue=Infinity;
-  cueAudio?.pause();
+  pauseCueAudio();
   cueAudio=undefined;
   if(window.nativeReactions && performance.now()<echoUntil) report('cue::0');
   echoUntil=-Infinity;
@@ -73,7 +80,7 @@ function playCue(name,direct=false){
   const now=performance.now();
   if(window.capturingTask || playbackActive(now) || !cuePrefs.on || !cueDuration[name] || document.hidden || listening ||
       (!direct && (now<echoUntil || frozen))) return;
-  if(cueAudio) cueAudio.pause();
+  pauseCueAudio();
   const volume=cuePrefs.volume/100;
   const spoken=/^(Pip|Buddy)/.test(name);
   let rate=1;
@@ -110,8 +117,16 @@ function playCue(name,direct=false){
   clip.volume=volume;
   clip.preservesPitch=false;
   clip.playbackRate=rate;
-  clip.onended=()=>{if(clip===cueAudio) echoUntil=performance.now()+140};
-  clip.play().catch(()=>{if(clip===cueAudio) echoUntil=-Infinity});
+  // Notify the tablet before play(), including previews and alternate lines.
+  report('cuePlayback:'+Math.ceil(duration));
+  function finish(){
+    if(finishCueAudio!==finish) return;
+    finishCueAudio=undefined;
+    report('cuePlayback:0');
+    echoUntil=clip.ended?performance.now()+140:-Infinity;
+  }
+  finishCueAudio=clip.onended=clip.onpause=clip.onerror=finish;
+  clip.play().catch(finish);
   return duration;
 }
 function saveCuePrefs(){

@@ -296,11 +296,15 @@ test('camera, model, gaze and touch',async t=>{
   await page.evaluate(()=>{
     window.setConfiguration(true);
     auditionPanel.open=true;
+    stopCue();
+    messages.length=0;
     playAll.click();
   });
   await page.waitForFunction(()=>window.voiceTour && hint.textContent==='Buddy · Tickle',null,{timeout:5000});
   assert.ok(await page.evaluate(()=>{
     soundsMode.click();
+    const events=messages.filter(m=>m.startsWith('cuePlayback:')).map(m=>Number(m.split(':')[1]));
+    if(events.map(n=>n>0?'start':'stop').join(' ')!=='start stop start stop') return false;
     window.setConfiguration(false);
     return !window.voiceTour && !cueAudio && window.auditionCue('Pet','purr')==='purr';
   }));

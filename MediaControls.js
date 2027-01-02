@@ -28,7 +28,7 @@ function SymbolMark({action,playing}){
   </View>;
 }
 
-export default function MediaControls({hidden,web}){
+export default function MediaControls({hidden,web,cuePlayback}){
   const [state,set]=useState(idle);
   const controls=useRef(null);
   useEffect(()=>{
@@ -40,6 +40,7 @@ export default function MediaControls({hidden,web}){
       clearTimeout(retry);
       clearTimeout(flashTimer);
       controls.current=null;
+      if(cuePlayback) cuePlayback.current=null;
     }
     function change(status){
       cancel();
@@ -70,6 +71,14 @@ export default function MediaControls({hidden,web}){
           retry=setTimeout(check,2000);
         }
       }
+      // Android counts WebView speech as music. Discard any poll already in
+      // flight and sample again after the output buffer drains. The duration
+      // timeout restores polling even if the WebView reloads mid-sentence.
+      if(cuePlayback) cuePlayback.current=duration=>{
+        request++;
+        clearTimeout(retry);
+        retry=setTimeout(check,duration>0?Math.min(duration+1500,15000):400);
+      };
       controls.current=async action=>{
         if(AppState.currentState!=='active') return;
         clearTimeout(flashTimer);
@@ -89,7 +98,7 @@ export default function MediaControls({hidden,web}){
     const subscription=AppState.addEventListener('change',change);
     change(AppState.currentState);
     return ()=>{cancel();subscription.remove()};
-  },[web]);
+  },[web,cuePlayback]);
   if(hidden || !state.visible) return null;
   return <View style={dock} pointerEvents="box-none">
     {state.title && state.playing?<Text numberOfLines={1} ellipsizeMode="tail" style={{
