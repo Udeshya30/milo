@@ -50,13 +50,22 @@ export default function MediaControls({hidden,web,cuePlayback}){
         return;
       }
       const id=generation;
-      let request=0;
+      let request=0,confirmed=false,candidate=false;
       async function check(){
         const seq=++request;
         clearTimeout(retry);
         try{
           const playing=!!(await media.musicActive());
           if(id!==generation || seq!==request) return;
+          // Require two positive observations before showing controls or
+          // interrupting a reaction. Clear playback on the first negative.
+          if(playing && !confirmed && !candidate){
+            candidate=true;
+            retry=setTimeout(check,450);
+            return;
+          }
+          confirmed=playing;
+          candidate=false;
           signal(playing);
           set(old=>playing ? (old.playing?old:{...idle,playing:true,visible:true}) : idle);
           retry=setTimeout(check,playing?600:1200);
@@ -66,6 +75,7 @@ export default function MediaControls({hidden,web,cuePlayback}){
           }
         }catch{
           if(id!==generation || seq!==request) return;
+          confirmed=candidate=false;
           signal(false);
           set(idle);
           retry=setTimeout(check,2000);
@@ -75,6 +85,7 @@ export default function MediaControls({hidden,web,cuePlayback}){
       // flight and sample again after the output buffer drains. The duration
       // timeout restores polling even if the WebView reloads mid-sentence.
       if(cuePlayback) cuePlayback.current=duration=>{
+        candidate=false;
         request++;
         clearTimeout(retry);
         retry=setTimeout(check,duration>0?Math.min(duration+1500,15000):400);

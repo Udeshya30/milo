@@ -349,7 +349,7 @@ function Milo(){
         movement.current?.(active.current);
         const page=web.current;
         effects?.prepareReactions?.().then(()=>{
-          if(page===web.current) page?.injectJavaScript('window.nativeReactions=true;true;');
+          if(page===web.current) page?.injectJavaScript('window.nativeReactions=true;window.nativeVoice='+!!effects.playVoice+';true;');
         }).catch(()=>console.warn('Milo using browser reaction sounds'));
         weather.current?.load();
         memory.current(sendMemory);
@@ -363,6 +363,17 @@ function Milo(){
       onMessage={({nativeEvent:{data}})=>{
         if(data.startsWith('frame:')){
           if(framePending.current===data.slice(6)) framePending.current=null;
+          return;
+        }
+        if(data.startsWith('voiceClip:')){
+          const [,id,name,gain,rate]=data.split(':');
+          if(!/^\d+$/.test(id)) return;
+          const page=web.current;
+          const finish=ended=>{
+            if(page===web.current) page?.injectJavaScript('window.voiceFinished?.('+id+','+!!ended+');true;');
+          };
+          if(!active.current || !effects?.playVoice) return finish(false);
+          effects.playVoice(name,Number(gain),Number(rate)).then(finish,()=>finish(false));
           return;
         }
         if(data.startsWith('cuePlayback:')){

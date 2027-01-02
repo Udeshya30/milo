@@ -41,7 +41,7 @@ test('media buttons appear on return, dispatch each command and hide on pause an
   ui.change('background');
   playing=true;
   ui.change('active');
-  await Promise.resolve();
+  await new Promise(resolve=>setTimeout(resolve,520));
   const buttons=()=>ui.render().children[1].children[0];
   assert.equal(ui.render().props.style.right,18);
   const [previous,toggle,next]=buttons();
@@ -55,7 +55,7 @@ test('media buttons appear on return, dispatch each command and hide on pause an
   assert.equal(ui.render(),null);
   playing=true;
   ui.change('active');
-  await Promise.resolve();
+  await new Promise(resolve=>setTimeout(resolve,520));
   assert.equal(buttons()[1].props.accessibilityLabel,'Pause');
   await next.props.onPress();
   ui.change('background');
@@ -92,7 +92,7 @@ test('optional Spotify title is plain text and metadata errors leave buttons ava
   for(const available of [true,false]){
     const ui=mount({musicActive:async()=>true,pressMediaKey:async()=>{},
       spotifyTitle:async()=>{if(!available) throw Error();return 'Test track'}});
-    await new Promise(resolve=>setImmediate(resolve));
+    await new Promise(resolve=>setTimeout(resolve,520));
     const [title,tray]=ui.render().children;
     if(available) assert.equal(title.children.at(-1),'Test track');
     else assert.equal(title,null);
@@ -121,8 +121,24 @@ test('Milo speech invalidates a positive Android poll and checks for ongoing mus
     cuePlayback.current(0);
     await new Promise(resolve=>setTimeout(resolve,480));
     assert.equal(calls,2);
+    assert.equal(ui.render(),null);
+    await new Promise(resolve=>setTimeout(resolve,500));
+    assert.equal(calls,3);
     assert.ok(ui.render());
     assert.deepEqual(messages,['window.tabletMusic?.(true);true;']);
   }finally{ui.close()}
   assert.equal(cuePlayback.current,null);
+});
+
+test('a transient Android audio flag never triggers controls or dancing',async()=>{
+  const messages=[];
+  let calls=0;
+  const ui=mount({musicActive:async()=>++calls===1,pressMediaKey:async()=>{}},
+    {current:{injectJavaScript:value=>messages.push(value)}});
+  try{
+    await new Promise(resolve=>setTimeout(resolve,530));
+    assert.equal(calls,2);
+    assert.equal(ui.render(),null);
+    assert.deepEqual(messages,['window.tabletMusic?.(false);true;']);
+  }finally{ui.close()}
 });

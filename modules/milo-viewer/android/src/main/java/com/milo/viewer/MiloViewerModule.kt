@@ -52,11 +52,14 @@ class MiloViewerModule : Module() {
       sounds.prepare(requireNotNull(appContext.reactContext))
     }
     AsyncFunction("playReaction") { name:String, gain:Double -> sounds.play(name, gain) }
+    AsyncFunction("playVoice") { name:String, gain:Double, rate:Double, result:expo.modules.kotlin.Promise ->
+      sounds.speak(requireNotNull(appContext.reactContext), name, gain, rate, result)
+    }
     AsyncFunction("spotifyTitle") {
       spotify.read(requireNotNull(appContext.reactContext))
     }
     AsyncFunction("musicActive") {
-      MediaKeys(requireNotNull(appContext.reactContext)).active().also { if (it) sounds.stop() }
+      MediaKeys(requireNotNull(appContext.reactContext)).active()
     }
     AsyncFunction("pressMediaKey") { action:String ->
       MediaKeys(requireNotNull(appContext.reactContext)).press(action)

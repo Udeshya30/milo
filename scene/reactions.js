@@ -61,7 +61,17 @@ function updateCueControls(){
   cuePreview.disabled=!cuePrefs.on;
   cuePreview.style.opacity=cuePrefs.on?'1':'.45';
 }
-let finishCueAudio;
+let finishCueAudio,voiceClipId=0;
+// Keep preview sequencing tied to the actual end of the Android clip.
+// Late completions from interrupted lines must not advance a new tour.
+window.voiceFinished=(id,ended)=>{
+  const clip=cueAudio;
+  if(clip?.voiceId!==id || clip.paused) return;
+  clip.paused=true;
+  clip.ended=ended;
+  echoUntil=ended?performance.now()+140:-Infinity;
+  clip.dispatchEvent(new Event(ended?'ended':'pause'));
+};
 function pauseCueAudio(){
   if(!cueAudio) return;
   cueAudio.pause();
@@ -103,7 +113,18 @@ function playCue(name,direct=false){
     report('cue:'+name+':'+volume);
     return duration;
   }
-  // The native short-sound player only contains the original effects.
+  if(window.nativeVoice && spoken){
+    const clip=cueAudio=new EventTarget();
+    clip.voiceId=++voiceClipId;
+    clip.pause=()=>{
+      if(clip.paused) return;
+      report('cue::0');
+      window.voiceFinished(clip.voiceId,false);
+    };
+    report('voiceClip:'+clip.voiceId+':'+name+':'+volume+':'+rate);
+    return duration;
+  }
+  // Expo Go and older clients use the browser player.
   if(!cueURLs.has(name)){
     if(cueURLs.size>=24){
       const oldest=cueURLs.keys().next().value;

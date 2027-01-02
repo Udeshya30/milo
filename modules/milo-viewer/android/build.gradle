@@ -8,6 +8,7 @@ version = '1.0.0'
 
 android {
   namespace 'com.milo.viewer'
+  sourceSets.main.assets.srcDir file('../../../audio/audition')
 }
 
 dependencies {

@@ -308,6 +308,31 @@ test('camera, model, gaze and touch',async t=>{
     window.setConfiguration(false);
     return !window.voiceTour && !cueAudio && window.auditionCue('Pet','purr')==='purr';
   }));
+  assert.ok(await page.evaluate(()=>{
+    setConfiguration(true);
+    spokenMode.click();
+    window.nativeVoice=true;
+    messages.length=0;
+    for(let i=0;i<8;i++) tryVoice('Poke');
+    const starts=messages.filter(m=>m.startsWith('voiceClip:'));
+    const lastId=cueAudio.voiceId;
+    voiceFinished(lastId-1,true);
+    if(starts.length!==8 || cueAudio.ended || messages.some(m=>m.startsWith('cuePlayback:'))) return false;
+    voiceFinished(lastId,true);
+    if(!cueAudio.ended) return false;
+    playAll.click();
+    voiceFinished(cueAudio.voiceId,true);
+    return window.voiceTour;
+  }));
+  await page.waitForFunction(()=>window.voiceTour && hint.textContent==='Buddy · Tickle',null,{timeout:2500});
+  assert.ok(await page.evaluate(()=>{
+    tabletMusic(true);
+    const stopped=!window.voiceTour && !cueAudio && messages.includes('cue::0');
+    tabletMusic(false);
+    soundsMode.click();
+    window.nativeVoice=false;
+    return stopped;
+  }));
   await page.reload();
   assert.equal(await page.evaluate(()=>window.auditionCue('Pet','purr')),'purr');
   await page.evaluate(()=>{cueToggle.click();spokenMode.click()});

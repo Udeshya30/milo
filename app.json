@@ -2,11 +2,11 @@
   "expo": {
     "name": "Milo",
     "slug": "milo-eyes",
-    "version": "1.0.10",
+    "version": "1.0.11",
     "orientation": "landscape",
     "backgroundColor": "#000000",
     "android": {
-      "versionCode": 11,
+      "versionCode": 12,
       "package": "com.milo.peteyes",
       "blockedPermissions": [
         "android.permission.ACTIVITY_RECOGNITION",
